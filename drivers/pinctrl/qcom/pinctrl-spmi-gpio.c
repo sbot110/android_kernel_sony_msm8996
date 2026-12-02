@@ -954,6 +954,28 @@ static int pmic_gpio_populate(struct pmic_gpio_state *state,
 	return 0;
 }
 
+static struct regmap *pm8994_spmi_regmap;
+
+void dora_dump_pm8994_divclk1(const char *tag)
+{
+	u32 regs[] = { 0x5b04, 0x5b05, 0x5b08, 0x5b40, 0x5b43, 0x5b46,
+		       0xce08, 0xce40, 0xce41, 0xce42, 0xce45, 0xce46 };
+	unsigned int val;
+	int i, rc;
+
+	if (!pm8994_spmi_regmap) {
+		pr_info("pm8994_diag[%s]: no regmap\n", tag);
+		return;
+	}
+	for (i = 0; i < ARRAY_SIZE(regs); i++) {
+		val = 0;
+		rc = regmap_read(pm8994_spmi_regmap, regs[i], &val);
+		pr_info("pm8994_diag[%s]: 0x%04x = 0x%02x (rc=%d)\n",
+			tag, regs[i], val, rc);
+	}
+}
+EXPORT_SYMBOL(dora_dump_pm8994_divclk1);
+
 static int pmic_gpio_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -1059,6 +1081,12 @@ static int pmic_gpio_probe(struct platform_device *pdev)
 
 	state->dev = &pdev->dev;
 	state->map = dev_get_regmap(dev->parent, NULL);
+	if (dev->parent && dev->parent->of_node &&
+	    strstr(of_node_full_name(dev->parent->of_node), "pmic@0")) {
+		pm8994_spmi_regmap = state->map;
+		pr_info("pm8994_diag: bound regmap %p from %s\n",
+			state->map, dev_name(dev->parent));
+	}
 
 	state->gpio_groups = devm_kcalloc(dev, sizeof(*state->gpio_groups),
 						npins, GFP_KERNEL);

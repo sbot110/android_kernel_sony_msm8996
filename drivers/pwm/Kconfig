@@ -350,6 +350,13 @@ config PWM_QTI_LPG
 	  variable duty cycle or in LUT (Look up table) mode to output PWM
 	  signal with a modulated amplitude.
 
+config PWM_QPNP
+	tristate "QPNP PMIC LPG/PWM support"
+	depends on MFD_SPMI_PMIC && OF
+	help
+	  Generic PWM framework driver for Qualcomm QPNP PMIC LPG/PWM channels
+	  including LUT pattern generation and synchronized multi-channel enable.
+
 config PWM_RCAR
 	tristate "Renesas R-Car PWM support"
 	depends on ARCH_RENESAS || COMPILE_TEST

@@ -154,44 +154,51 @@ out:
 	*np = selected;
 }
 
+static struct dss_vreg *mdss_dsi_panel_driver_find_vreg(
+		struct mdss_dsi_ctrl_pdata *ctrl_pdata, char *name)
+{
+	struct dss_vreg *vreg_config = ctrl_pdata->panel_power_data.vreg_config;
+	int num_vreg = ctrl_pdata->panel_power_data.num_vreg;
+	int i;
+
+	for (i = 0; i < num_vreg; i++) {
+		if (!strcmp(name, vreg_config[i].vreg_name))
+			return &vreg_config[i];
+	}
+
+	return NULL;
+}
+
 static int mdss_dsi_panel_driver_vreg_name_to_config(
 		struct mdss_dsi_ctrl_pdata *ctrl_pdata,
 		struct dss_vreg *config, char *name)
 {
-	struct dss_vreg *vreg_config = ctrl_pdata->panel_power_data.vreg_config;
-	int num_vreg = ctrl_pdata->panel_power_data.num_vreg;
-	int i = 0;
-	int valid = -EINVAL;
+	struct dss_vreg *found = mdss_dsi_panel_driver_find_vreg(ctrl_pdata,
+								 name);
 
-	for (i = 0; i < num_vreg; i++) {
-		if (!strcmp(name, vreg_config[i].vreg_name)) {
-			*config = vreg_config[i];
-			valid = 0;
-			break;
-		}
-	}
+	if (!found)
+		return -EINVAL;
 
-	return valid;
+	*config = *found;
+	return 0;
 }
 
 static int mdss_dsi_panel_driver_vreg_ctrl(
 		struct mdss_dsi_ctrl_pdata *ctrl_pdata, char *vreg, bool enable)
 {
-	struct dss_vreg vreg_config;
+	struct dss_vreg *vreg_config;
 	struct mdss_panel_power_seq *pw_seq = NULL;
-	int valid = 0;
 	int wait = 0;
 	int ret = 0;
 
-	valid = mdss_dsi_panel_driver_vreg_name_to_config(
-			ctrl_pdata, &vreg_config, vreg);
+	vreg_config = mdss_dsi_panel_driver_find_vreg(ctrl_pdata, vreg);
 
-	if (!valid) {
+	if (vreg_config) {
 		if (enable) {
-			ret = msm_dss_enable_vreg(&vreg_config, 1, 1);
+			ret = msm_dss_enable_vreg(vreg_config, 1, 1);
 			pw_seq = &ctrl_pdata->spec_pdata->on_seq;
 		} else {
-			ret = msm_dss_enable_vreg(&vreg_config, 1, 0);
+			ret = msm_dss_enable_vreg(vreg_config, 1, 0);
 			pw_seq = &ctrl_pdata->spec_pdata->off_seq;
 		}
 
@@ -520,6 +527,9 @@ int mdss_dsi_panel_driver_power_off(struct mdss_panel_data *pdata)
 	if (incell)
 		if (incell->seq == POWER_OFF_SKIP)
 			return ret;
+
+	if (pdata->panel_info.pdest != DISPLAY_1)
+		return 0;
 
 	ctrl_pdata = container_of(pdata, struct mdss_dsi_ctrl_pdata,
 				panel_data);

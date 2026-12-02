@@ -987,9 +987,15 @@ static int tasha_cdc_req_mclk_enable(struct tasha_priv *tasha,
 			goto unlock_mutex;
 		}
 		/* get BG */
-		wcd_resmgr_enable_master_bias(tasha->resmgr);
+		ret = wcd_resmgr_enable_master_bias(tasha->resmgr);
+		if (ret)
+			dev_err(tasha->dev, "%s: master bias enable failed %d\n",
+				__func__, ret);
 		/* get MCLK */
-		wcd_resmgr_enable_clk_block(tasha->resmgr, WCD_CLK_MCLK);
+		ret = wcd_resmgr_enable_clk_block(tasha->resmgr, WCD_CLK_MCLK);
+		if (ret)
+			dev_err(tasha->dev, "%s: mclk block enable failed %d\n",
+				__func__, ret);
 	} else {
 		/* put MCLK */
 		wcd_resmgr_disable_clk_block(tasha->resmgr, WCD_CLK_MCLK);
@@ -14584,6 +14590,8 @@ enum codec_variant tasha_codec_ver(void)
 }
 EXPORT_SYMBOL(tasha_codec_ver);
 
+extern void dora_dump_pm8994_divclk1(const char *tag);
+
 static int __tasha_enable_efuse_sensing(struct tasha_priv *tasha)
 {
 	int val, rc;
@@ -14603,8 +14611,42 @@ static int __tasha_enable_efuse_sensing(struct tasha_priv *tasha)
 	rc = regmap_read(tasha->wcd9xxx->regmap,
 			 WCD9335_CHIP_TIER_CTRL_EFUSE_STATUS, &val);
 
-	if (rc || (!(val & 0x01)))
+	if (rc || (!(val & 0x01))) {
+		int bypass = -1, gate = -1, mcfg = -1, rst = -1, hm = -1;
+		int ectl = -1, abias = -1, aclktop = -1, arco = -1, abuck = -1;
+		int mclkc = -1, fsc = -1, swrc = -1, ahbcfg = -1, ahbsts = -1;
+		int pindata = -1, pinclk = -1, bsts = -1, ists = -1;
+
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CODEC_RPM_CLK_BYPASS, &bypass);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CODEC_RPM_CLK_GATE, &gate);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CODEC_RPM_CLK_MCLK_CFG, &mcfg);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CODEC_RPM_RST_CTL, &rst);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CODEC_RPM_PWR_CDC_DIG_HM_CTL, &hm);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CHIP_TIER_CTRL_EFUSE_CTL, &ectl);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_ANA_BIAS, &abias);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_ANA_CLK_TOP, &aclktop);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_ANA_RCO, &arco);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_ANA_BUCK_CTL, &abuck);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_ANA_BUCK_STATUS, &bsts);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CODEC_RPM_INT_STATUS, &ists);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CDC_CLK_RST_CTRL_MCLK_CONTROL, &mclkc);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CDC_CLK_RST_CTRL_FS_CNT_CONTROL, &fsc);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_CDC_CLK_RST_CTRL_SWR_CONTROL, &swrc);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_SWR_AHB_BRIDGE_ACCESS_CFG, &ahbcfg);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_SWR_AHB_BRIDGE_ACCESS_STATUS, &ahbsts);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_TLMM_SWR_DATA_PINCFG, &pindata);
+		regmap_read(tasha->wcd9xxx->regmap, WCD9335_TLMM_SWR_CLK_PINCFG, &pinclk);
+		dev_err(tasha->dev,
+			"efuse_diag: rc=%d st=0x%x ctl=0x%x ext_rate=%lu bypass=0x%x gate=0x%x mcfg=0x%x rst=0x%x hm=0x%x\n",
+			rc, val, ectl, clk_get_rate(tasha->wcd_ext_clk),
+			bypass, gate, mcfg, rst, hm);
+		dev_err(tasha->dev,
+			"efuse_diag2: bias=0x%x clktop=0x%x rco=0x%x buck=0x%x/%x ists=0x%x mclkc=0x%x fsc=0x%x swrc=0x%x ahb=0x%x/%x pin=0x%x/%x\n",
+			abias, aclktop, arco, abuck, bsts, ists, mclkc, fsc, swrc,
+			ahbcfg, ahbsts, pindata, pinclk);
 		WARN(1, "%s: Efuse sense is not complete\n", __func__);
+	}
+	dora_dump_pm8994_divclk1("efuse_probe");
 
 	__tasha_cdc_mclk_enable(tasha, false);
 

@@ -1550,6 +1550,14 @@ static int swrm_probe(struct platform_device *pdev)
 		goto err_mstr_fail;
 	}
 	swrm->version = swrm->read(swrm->handle, SWRM_COMP_HW_VERSION);
+	dev_info(&pdev->dev,
+		 "swrm_diag: ver=0x%x comp_sts=0x%x mcp_sts=0x%x int_sts=0x%x dev1=0x%x:%x\n",
+		 swrm->version,
+		 swrm->read(swrm->handle, SWRM_COMP_STATUS),
+		 swrm->read(swrm->handle, SWRM_MCP_STATUS),
+		 swrm->read(swrm->handle, SWRM_INTERRUPT_STATUS),
+		 swrm->read(swrm->handle, SWRM_ENUMERATOR_SLAVE_DEV_ID_2(1)),
+		 swrm->read(swrm->handle, SWRM_ENUMERATOR_SLAVE_DEV_ID_1(1)));
 
 	mutex_unlock(&swrm->mlock);
 

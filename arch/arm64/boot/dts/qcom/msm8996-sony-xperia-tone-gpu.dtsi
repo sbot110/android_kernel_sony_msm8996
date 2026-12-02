@@ -12,10 +12,6 @@
 	status = "okay";
 };
 
-&pm8994_s2_corner_ao {
-	status = "disabled";
-};
-
 &tone_gfx_buck {
 	status = "okay";
 };
@@ -29,6 +25,8 @@
 };
 
 &tone_gfx_cc {
+	vdd-mx-ao-supply = <&pm8994_s2_corner_ao>;
+	qcom,gfx-opp-handle = <&msm_gpu>;
 	status = "okay";
 };
 
@@ -52,7 +50,9 @@
 		reg = <0xb40000 0x10000>;
 		#iommu-cells = <1>;
 		qcom,register-save;
+		qcom,restore-on-enable;
 		qcom,skip-init;
+		qcom,no-smr-check;
 		qcom,dynamic;
 		#global-interrupts = <1>;
 		interrupts = <GIC_SPI 334 IRQ_TYPE_LEVEL_HIGH>,
@@ -85,12 +85,46 @@
 		compatible = "qcom,pil-tz-generic";
 		qcom,pas-id = <13>;
 		qcom,firmware-name = "a530_zap";
-		memory-region = <&adsp_region>;
+		qcom,mas-crypto = <&mas_crypto_c0>;
+		memory-region = <&zap_shader_region>;
+	};
+
+	gpu_bus_opp_table: opp-table-gpu-bus {
+		compatible = "operating-points-v2";
+
+		opp-133000000 {
+			opp-hz = /bits/ 64 <133000000>;
+		};
+
+		opp-214000000 {
+			opp-hz = /bits/ 64 <214000000>;
+		};
+
+		opp-315000000 {
+			opp-hz = /bits/ 64 <315000000>;
+		};
+
+		opp-401800000 {
+			opp-hz = /bits/ 64 <401800000>;
+		};
+
+		opp-510000000 {
+			opp-hz = /bits/ 64 <510000000>;
+		};
+
+		opp-560000000 {
+			opp-hz = /bits/ 64 <560000000>;
+		};
+
+		opp-624000000 {
+			opp-hz = /bits/ 64 <624000000>;
+		};
 	};
 
 	msm_bus_gpu: qcom,kgsl-busmon {
 		label = "kgsl-busmon";
 		compatible = "qcom,kgsl-busmon";
+		operating-points-v2 = <&gpu_bus_opp_table>;
 	};
 
 	msm_gpu: qcom,kgsl-3d0@b00000 {
@@ -106,6 +140,7 @@
 
 		qcom,chipid = <0x05030002>;
 		qcom,bus-width = <32>;
+		qcom,gpu-speed-bin = <0x4130 0xe0000000 29>;
 		qcom,gpu-quirk-two-pass-use-wfi;
 		qcom,gpu-quirk-critical-packets;
 		qcom,gpu-quirk-fault-detect-mask;

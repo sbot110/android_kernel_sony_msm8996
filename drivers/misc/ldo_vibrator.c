@@ -208,6 +208,8 @@ static int ldo_vibrator_get_gpio_data(struct device *dev, int *gpio_num)
 		goto error;
 
 	gpio = of_get_gpio_flags(node, 0, &flags);
+	if (gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	if (!gpio_is_valid(gpio)) {
 		dev_err(dev, "%s: invalid gpio %d\n", __func__, gpio);
 		goto error;

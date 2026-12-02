@@ -788,6 +788,15 @@ config LEDS_QPNP_WLED
 	  Original Sony PMI8994/PMI8996 WLED implementation and bkl-trigger
 	  LED interface for the MSM8996 fbdev display stack.
 
+config LEDS_QPNP_RGB
+	tristate "Sony Qualcomm PMI8994 RGB LED"
+	depends on LEDS_CLASS && OF && SPMI && PWM_QPNP
+	select REGMAP
+	select LEDS_TRIGGERS
+	help
+	  Original Sony PMI8994/PMI8996 RGB LED and synchronized LUT blink
+	  sysfs implementation matching Sony tone light HAL.
+
 config LEDS_QTI_TRI_LED
 	tristate "LED support for Qualcomm Technologies, Inc. TRI_LED"
 	depends on LEDS_CLASS && MFD_SPMI_PMIC && PWM && OF

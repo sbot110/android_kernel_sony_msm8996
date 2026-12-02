@@ -66,13 +66,9 @@
 		};
 
 		zap_shader_region: gpu@90400000 {
-			reg = <0x0 0x90400000 0x0 0x2000>;
+			compatible = "removed-dma-pool";
 			no-map;
-		};
-
-		peripheral_xpu_hole1@90402000 {
-			reg = <0x0 0x90402000 0x0 0x000fe000>;
-			no-map;
+			reg = <0x0 0x90400000 0x0 0x100000>;
 		};
 
 		slpi_region: memory@90500000 {
@@ -136,6 +132,52 @@
 		startup-delay-us = <70000>;
 		enable-active-high;
 	};
+
+	ldo_vibrator {
+		compatible = "ldo-vibrator";
+		gpios = <&pmi8994_gpios 1 1>;
+	};
+
+	gpio_keys {
+		compatible = "gpio-keys";
+		input-name = "gpio-keys";
+
+		vol_dn {
+			label = "volume_down";
+			gpios = <&pm8994_gpios 2 0x1>;
+			linux,input-type = <1>;
+			linux,code = <114>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+
+		vol_up {
+			label = "volume_up";
+			gpios = <&pm8994_gpios 3 0x1>;
+			linux,input-type = <1>;
+			linux,code = <115>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+
+		cam_snapshot {
+			label = "cam_snapshot";
+			gpios = <&pm8994_gpios 4 0x1>;
+			linux,input-type = <1>;
+			linux,code = <0x2fe>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+
+		cam_focus {
+			label = "cam_focus";
+			gpios = <&pm8994_gpios 5 0x1>;
+			linux,input-type = <1>;
+			linux,code = <0x210>;
+			gpio-key,wakeup;
+			debounce-interval = <15>;
+		};
+	};
 };
 
 &blsp2_uart1 {
@@ -143,6 +185,14 @@
 };
 
 &adsp_region {
+	compatible = "removed-dma-pool";
+};
+
+&mpss_region {
+	compatible = "removed-dma-pool";
+};
+
+&mba_region {
 	compatible = "removed-dma-pool";
 };
 
@@ -787,6 +837,22 @@
 		bias-pull-up;
 	};
 
+	fpc1145_reset_reset: fpc1145-reset-reset {
+		pins = "gpio21";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+
+	fpc1145_reset_active: fpc1145-reset-active {
+		pins = "gpio21";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
 	usb_detect: usb-detect {
 		pins = "gpio25";
 		function = "gpio";
@@ -870,6 +936,13 @@
 
 	touch_int_sleep: touch-int-sleep {
 		pins = "gpio125";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	fpc1145_irq_active: fpc1145-irq-active {
+		pins = "gpio132";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-down;
@@ -963,6 +1036,11 @@
 			compatible = "qcom,msm-imem-restart_reason";
 			reg = <0x65c 0x4>;
 		};
+
+		pil@94c {
+			compatible = "qcom,msm-imem-pil";
+			reg = <0x94c 200>;
+		};
 	};
 
 	restart@4ab000 {
@@ -996,6 +1074,238 @@
 		unknown {
 			cmd = "unknown";
 			reg-val = <0x00 0x77665501>;
+		};
+	};
+
+	fpc1145 {
+		status = "okay";
+		compatible = "fpc,fpc1020", "fpc1145";
+		interrupt-parent = <&msmgpio>;
+		interrupts = <132 0x0>;
+		fpc,gpio_rst = <&msmgpio 21 0x0>;
+		fpc,gpio_irq = <&msmgpio 132 0x0>;
+		vcc_spi-supply = <&pm8994_s4>;
+		vdd_ana-supply = <&pm8994_l18>;
+		vdd_io-supply = <&pm8994_l18>;
+
+		pinctrl-names = "fpc1145_reset_reset",
+				"fpc1145_reset_active",
+				"fpc1145_irq_active";
+		pinctrl-0 = <&fpc1145_reset_reset>;
+		pinctrl-1 = <&fpc1145_reset_active>;
+		pinctrl-2 = <&fpc1145_irq_active>;
+	};
+
+	pil_modem: qcom,mss@2080000 {
+		compatible = "qcom,pil-q6v55-mss";
+		reg = <0x2080000 0x100>,
+		      <0x0763000 0x008>,
+		      <0x0765000 0x008>,
+		      <0x0764000 0x008>,
+		      <0x2180000 0x020>,
+		      <0x038f008 0x004>;
+		reg-names = "qdsp6_base", "halt_q6", "halt_modem",
+			    "halt_nc", "rmb_base", "restart_reg";
+
+		clocks = <&xo_board>,
+			 <&gcc GCC_MSS_CFG_AHB_CLK>,
+			 <&rpmcc RPM_SMD_PCNOC_CLK>,
+			 <&gcc GCC_MSS_Q6_BIMC_AXI_CLK>,
+			 <&gcc GCC_BOOT_ROM_AHB_CLK>,
+			 <&gcc GCC_GPLL0_OUT_MSSCC>,
+			 <&gcc GCC_MSS_SNOC_AXI_CLK>,
+			 <&gcc GCC_MSS_MNOC_BIMC_AXI_CLK>,
+			 <&rpmcc RPM_SMD_QDSS_CLK>;
+		clock-names = "xo", "iface_clk", "pnoc_clk", "bus_clk",
+			      "mem_clk", "gpll0_mss_clk", "snoc_axi_clk",
+			      "mnoc_axi_clk", "qdss_clk";
+		qcom,proxy-clock-names = "xo", "pnoc_clk", "qdss_clk";
+		qcom,active-clock-names = "iface_clk", "bus_clk", "mem_clk",
+					  "gpll0_mss_clk", "snoc_axi_clk",
+					  "mnoc_axi_clk";
+
+		vdd_cx-supply = <&pm8994_s1_corner>;
+		vdd_cx-voltage = <7>;
+		vdd_mx-supply = <&pm8994_s2_corner>;
+		vdd_mx-uV = <6>;
+		vdd_pll-supply = <&pm8994_l12>;
+		qcom,vdd_pll = <1800000>;
+		qcom,firmware-name = "modem";
+		qcom,pil-self-auth;
+		qcom,sysmon-id = <0>;
+		qcom,ssctl-instance-id = <0x12>;
+		qcom,override-acc;
+		qcom,ahb-clk-vote;
+		qcom,pnoc-clk-vote;
+		qcom,qdsp6v56-1-5;
+		qcom,mx-spike-wa;
+		memory-region = <&mpss_region>;
+		qcom,mem-protect-id = <0xF>;
+
+		interrupts-extended = <&intc GIC_SPI 448 IRQ_TYPE_EDGE_RISING>,
+				      <&modem_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
+				      <&modem_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
+				      <&modem_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
+				      <&modem_smp2p_in 3 IRQ_TYPE_EDGE_RISING>,
+				      <&modem_smp2p_in 7 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "qcom,wdog",
+				  "qcom,err-fatal",
+				  "qcom,err-ready",
+				  "qcom,proxy-unvote",
+				  "qcom,stop-ack",
+				  "qcom,shutdown-ack";
+
+		qcom,smem-states = <&modem_smp2p_out 0>;
+		qcom,smem-state-names = "qcom,force-stop";
+		status = "okay";
+
+		qcom,mba-mem@0 {
+			compatible = "qcom,pil-mba-mem";
+			memory-region = <&mba_region>;
+		};
+	};
+
+	qcom,sps {
+		compatible = "qcom,msm-sps-4k";
+		qcom,device-type = <3>;
+		qcom,pipe-attr-ee;
+	};
+
+	qcom,rmtfs_sharedmem@0 {
+		compatible = "qcom,sharedmem-uio";
+		reg = <0x0 0x00200000>;
+		reg-names = "rmtfs";
+		qcom,client-id = <0x00000001>;
+	};
+
+	ipa_hw: qcom,ipa@680000 {
+		compatible = "qcom,ipa";
+		reg = <0x680000 0x4effc>,
+		      <0x684000 0x26934>;
+		reg-names = "ipa-base", "bam-base";
+		interrupts = <GIC_SPI 333 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 432 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "ipa-irq", "bam-irq";
+		qcom,ipa-hw-ver = <5>;
+		qcom,ipa-hw-mode = <0>;
+		qcom,ee = <0>;
+		qcom,use-ipa-tethering-bridge;
+		qcom,ipa-bam-remote-mode;
+		qcom,modem-cfg-emb-pipe-flt;
+		clocks = <&rpmcc RPM_SMD_IPA_CLK>;
+		clock-names = "core_clk";
+		qcom,use-dma-zone;
+		qcom,msm-bus,name = "ipa";
+		qcom,msm-bus,num-cases = <3>;
+		qcom,msm-bus,num-paths = <2>;
+		qcom,msm-bus,vectors-KBps =
+			<90 512 0 0>, <90 585 0 0>,
+			<90 512 80000 640000>, <90 585 80000 640000>,
+			<90 512 206000 960000>, <90 585 206000 960000>;
+		qcom,bus-vector-names = "MIN", "SVS", "PERF";
+	};
+
+	qcom,rmnet-ipa {
+		compatible = "qcom,rmnet-ipa";
+		qcom,rmnet-ipa-ssr;
+		qcom,ipa-loaduC;
+		qcom,ipa-advertise-sg-support;
+	};
+};
+
+&{/soc/qcom,spmi@400f000/pmic@3} {
+	pmi8994_pwm_1: pwm@b100 {
+		compatible = "qcom,qpnp-pwm";
+		reg = <0xb100>, <0xb042>;
+		reg-names = "qpnp-lpg-channel-base", "qpnp-lpg-lut-base";
+		qcom,lpg-lut-size = <0x7e>;
+		qcom,channel-id = <0>;
+		qcom,supported-sizes = <6>, <9>;
+		qcom,ramp-index = <0>;
+		#pwm-cells = <2>;
+	};
+
+	pmi8994_pwm_2: pwm@b200 {
+		compatible = "qcom,qpnp-pwm";
+		reg = <0xb200>, <0xb042>;
+		reg-names = "qpnp-lpg-channel-base", "qpnp-lpg-lut-base";
+		qcom,lpg-lut-size = <0x7e>;
+		qcom,channel-id = <1>;
+		qcom,supported-sizes = <6>, <9>;
+		qcom,ramp-index = <1>;
+		#pwm-cells = <2>;
+	};
+
+	pmi8994_pwm_3: pwm@b300 {
+		compatible = "qcom,qpnp-pwm";
+		reg = <0xb300>, <0xb042>;
+		reg-names = "qpnp-lpg-channel-base", "qpnp-lpg-lut-base";
+		qcom,lpg-lut-size = <0x7e>;
+		qcom,channel-id = <2>;
+		qcom,supported-sizes = <6>, <9>;
+		qcom,ramp-index = <2>;
+		#pwm-cells = <2>;
+	};
+
+	qcom,leds@d000 {
+		compatible = "qcom,leds-qpnp";
+		reg = <0xd000>;
+		label = "rgb";
+		status = "okay";
+		qcom,rgb_sync = <1>;
+
+		red_led: qcom,rgb_0 {
+			label = "rgb";
+			qcom,id = <3>;
+			qcom,mode = "pwm";
+			pwms = <&pmi8994_pwm_3 0 1000000>;
+			qcom,pwm-us = <1000>;
+			qcom,max-current = <12>;
+			qcom,default-state = "off";
+			linux,name = "red";
+			qcom,start-idx = <0>;
+			qcom,lut-flags = <31>;
+			qcom,pause-lo = <500>;
+			qcom,pause-hi = <500>;
+			qcom,ramp-step-ms = <100>;
+			qcom,duty-pcts = [00 0E 1C 2A 38 46 54 64];
+			qcom,use-blink;
+		};
+
+		green_led: qcom,rgb_1 {
+			label = "rgb";
+			qcom,id = <4>;
+			qcom,mode = "pwm";
+			pwms = <&pmi8994_pwm_2 0 1000000>;
+			qcom,pwm-us = <1000>;
+			qcom,max-current = <12>;
+			qcom,default-state = "off";
+			linux,name = "green";
+			qcom,start-idx = <0>;
+			qcom,lut-flags = <31>;
+			qcom,pause-lo = <500>;
+			qcom,pause-hi = <500>;
+			qcom,ramp-step-ms = <100>;
+			qcom,duty-pcts = [00 0E 1C 2A 38 46 54 64];
+			qcom,use-blink;
+		};
+
+		blue_led: qcom,rgb_2 {
+			label = "rgb";
+			qcom,id = <5>;
+			qcom,mode = "pwm";
+			pwms = <&pmi8994_pwm_1 0 1000000>;
+			qcom,pwm-us = <1000>;
+			qcom,max-current = <12>;
+			qcom,default-state = "off";
+			linux,name = "blue";
+			qcom,start-idx = <0>;
+			qcom,lut-flags = <31>;
+			qcom,pause-lo = <500>;
+			qcom,pause-hi = <500>;
+			qcom,ramp-step-ms = <100>;
+			qcom,duty-pcts = [00 0E 1C 2A 38 46 54 64];
+			qcom,use-blink;
 		};
 	};
 };

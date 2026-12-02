@@ -165,7 +165,6 @@ static void a5xx_platform_setup(struct adreno_device *adreno_dev)
 
 	/* Setup defaults that might get changed by the fuse bits */
 	adreno_dev->lm_leakage = A530_DEFAULT_LEAKAGE;
-	adreno_dev->speed_bin = 0;
 
 	/* Set the GPU busy counter to use for frequency scaling */
 	adreno_dev->perfctr_pwr_lo = A5XX_RBBM_PERFCTR_RBBM_0_LO;

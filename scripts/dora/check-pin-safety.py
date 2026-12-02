@@ -146,13 +146,14 @@ def validate(nodes):
         if cells(fg["props"][name]) != tuple(expected):
             raise ValueError("FG safety property changed: " + name)
     phy_owners = []
+    chargers = []
     for node in nodes.values():
         if not active(node):
             continue
         props = node["props"]
         comp = props.get("compatible", b"").split(b"\0")
         if b"qcom,qpnp-smbcharger" in comp:
-            raise ValueError("charger must remain inactive until real DPDM/ID/VBUS integration")
+            chargers.append(node)
         if any(b"qusb" in item for item in comp):
             if "reg" in props and cells(props["reg"])[0] == 0x7411000:
                 phy_owners.append(node)
@@ -164,6 +165,15 @@ def validate(nodes):
         raise ValueError("QUSB2 hardware must have exactly one active owner")
     if b"sony,dora-qusb2-phy" not in phy_owners[0]["props"]["compatible"].split(b"\0"):
         raise ValueError("native Sony PHY owner changed without complete DPDM integration")
+    if chargers:
+        phy_phandle = phy_owners[0]["props"].get("phandle")
+        if ("#regulator-cells" not in phy_owners[0]["props"]
+                or "qcom,enable-dpdm-pulsing" not in phy_owners[0]["props"]
+                or not phy_phandle):
+            raise ValueError("QUSB2 owner lacks real DPDM regulator/pulsing support")
+        for chg in chargers:
+            if chg["props"].get("dpdm-supply") != phy_phandle:
+                raise ValueError("charger must use sony,dora-qusb2-phy as dpdm-supply")
     return checked, selected
 
 

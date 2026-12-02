@@ -122,9 +122,10 @@ static int modem_shutdown(const struct subsys_desc *subsys, bool force_stop)
 		return 0;
 
 	if (!subsys_get_crash_status(drv->subsys) && force_stop &&
-	    subsys->force_stop_bit) {
+	    subsys->state) {
 		qcom_smem_state_update_bits(subsys->state,
-				BIT(subsys->force_stop_bit), 1);
+				BIT(subsys->force_stop_bit),
+				BIT(subsys->force_stop_bit));
 		ret = wait_for_completion_timeout(&drv->stop_ack,
 				msecs_to_jiffies(STOP_ACK_TIMEOUT_MS));
 		if (!ret)
@@ -167,9 +168,10 @@ static void modem_crash_shutdown(const struct subsys_desc *subsys)
 
 	drv->crash_shutdown = true;
 	if (!subsys_get_crash_status(drv->subsys) &&
-		subsys->force_stop_bit) {
+		subsys->state) {
 		qcom_smem_state_update_bits(subsys->state,
-				BIT(subsys->force_stop_bit), 1);
+				BIT(subsys->force_stop_bit),
+				BIT(subsys->force_stop_bit));
 		msleep(STOP_ACK_TIMEOUT_MS);
 	}
 }

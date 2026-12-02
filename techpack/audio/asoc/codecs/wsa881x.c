@@ -89,6 +89,7 @@ struct wsa881x_priv {
 	u8 pa_gain;
 	struct swr_port port[WSA881X_MAX_SWR_PORTS];
 	int pd_gpio;
+	bool gpio_owned;
 	struct wsa881x_tz_priv tz_pdata;
 	int bg_cnt;
 	int clk_cnt;
@@ -1271,32 +1272,48 @@ static int32_t wsa881x_resource_acquire(struct snd_soc_component *component,
 	return 0;
 }
 
+/*
+ * wsa881x_wakeup_swr - Wake SoundWire master and refresh slave logical address
+ * @wsa881x: WSA881x private driver state
+ */
+static int wsa881x_wakeup_swr(struct wsa881x_priv *wsa881x)
+{
+	struct swr_device *dev = wsa881x->swr_slave;
+	u8 retry = WSA881X_NUM_RETRY;
+	u8 devnum = 0;
+	int ret = 0;
+
+	if (!dev)
+		return 0;
+
+	while (retry--) {
+		ret = swr_get_logical_dev_num(dev, dev->addr, &devnum);
+		if (!ret)
+			break;
+		/* Retry after 1 msec delay */
+		usleep_range(1000, 1100);
+	}
+	if (ret) {
+		dev_err(wsa881x->dev,
+			"%s get devnum %d for dev addr %llx failed: %d\n",
+			__func__, devnum, dev->addr, ret);
+		return -EINVAL;
+	}
+	dev->dev_num = devnum;
+	return 0;
+}
+
 static int32_t wsa881x_temp_reg_read(struct snd_soc_component *component,
 				     struct wsa_temp_register *wsa_temp_reg)
 {
 	struct wsa881x_priv *wsa881x = snd_soc_component_get_drvdata(component);
-	struct swr_device *dev;
-	u8 retry = WSA881X_NUM_RETRY;
-	u8 devnum = 0;
 
 	if (!wsa881x) {
 		dev_err(component->dev, "%s: wsa881x is NULL\n", __func__);
 		return -EINVAL;
 	}
-	dev = wsa881x->swr_slave;
-	if (dev && (wsa881x->state == WSA881X_DEV_DOWN)) {
-		while (swr_get_logical_dev_num(dev, dev->addr, &devnum) &&
-		       retry--) {
-			/* Retry after 1 msec delay */
-			usleep_range(1000, 1100);
-		}
-		if (retry == 0) {
-			dev_err(component->dev,
-				"%s get devnum %d for dev addr %llx failed\n",
-				__func__, devnum, dev->addr);
-			return -EINVAL;
-		}
-	}
+	if (wsa881x_wakeup_swr(wsa881x))
+		return -EINVAL;
 	wsa881x_regcache_sync(wsa881x);
 	mutex_lock(&wsa881x->temp_lock);
 	wsa881x_resource_acquire(component, ENABLE);
@@ -1336,6 +1353,8 @@ static int wsa881x_probe(struct snd_soc_component *component)
 	dev = wsa881x->swr_slave;
 	wsa881x->component = component;
 	mutex_init(&wsa881x->bg_lock);
+	if (!wsa881x_wakeup_swr(wsa881x))
+		wsa881x_regcache_sync(wsa881x);
 	wsa881x_init(component);
 	snprintf(wsa881x->tz_pdata.name, sizeof(wsa881x->tz_pdata.name),
 		"%s.%x", "wsatz", (u8)dev->addr);
@@ -1414,6 +1433,7 @@ static int wsa881x_gpio_init(struct swr_device *pdev)
 	}
 	dev_dbg(&pdev->dev, "%s: gpio %d request with name %s\n",
 		__func__, wsa881x->pd_gpio, dev_name(&pdev->dev));
+	wsa881x->gpio_owned = false;
 	ret = gpio_request(wsa881x->pd_gpio, dev_name(&pdev->dev));
 	if (ret) {
 		if (ret == -EBUSY) {
@@ -1426,6 +1446,8 @@ static int wsa881x_gpio_init(struct swr_device *pdev)
 			dev_err(&pdev->dev, "%s: Failed to request gpio %d, err: %d\n",
 				__func__, wsa881x->pd_gpio, ret);
 		}
+	} else {
+		wsa881x->gpio_owned = true;
 	}
 	return ret;
 }
@@ -1603,8 +1625,12 @@ static int wsa881x_swr_probe(struct swr_device *pdev)
 	return 0;
 
 dev_err:
-	if (pin_state_current == false)
+	if (pin_state_current == false && wsa881x->gpio_owned)
 		wsa881x_gpio_ctrl(wsa881x, false);
+	if (wsa881x->gpio_owned && gpio_is_valid(wsa881x->pd_gpio)) {
+		gpio_free(wsa881x->pd_gpio);
+		wsa881x->gpio_owned = false;
+	}
 	swr_remove_device(pdev);
 err:
 	return ret;
@@ -1628,8 +1654,10 @@ static int wsa881x_swr_remove(struct swr_device *pdev)
 	mutex_destroy(&wsa881x->res_lock);
 	mutex_destroy(&wsa881x->temp_lock);
 	snd_soc_unregister_component(&pdev->dev);
-	if (wsa881x->pd_gpio)
+	if (wsa881x->gpio_owned && gpio_is_valid(wsa881x->pd_gpio)) {
 		gpio_free(wsa881x->pd_gpio);
+		wsa881x->gpio_owned = false;
+	}
 	swr_set_dev_data(pdev, NULL);
 	return 0;
 }
@@ -1675,8 +1703,6 @@ static int wsa881x_swr_down(struct swr_device *pdev)
 static int wsa881x_swr_reset(struct swr_device *pdev)
 {
 	struct wsa881x_priv *wsa881x;
-	u8 retry = WSA881X_NUM_RETRY;
-	u8 devnum = 0;
 
 	wsa881x = swr_get_dev_data(pdev);
 	if (!wsa881x) {
@@ -1690,11 +1716,7 @@ static int wsa881x_swr_reset(struct swr_device *pdev)
 
 	wsa881x->bg_cnt = 0;
 	wsa881x->clk_cnt = 0;
-	while (swr_get_logical_dev_num(pdev, pdev->addr, &devnum) && retry--) {
-		/* Retry after 1 msec delay */
-		usleep_range(1000, 1100);
-	}
-	pdev->dev_num = devnum;
+	wsa881x_wakeup_swr(wsa881x);
 	wsa881x_regcache_sync(wsa881x);
 
 	return 0;

@@ -166,3 +166,53 @@
 		<0x678c 0xc>,
 		<0x6794 0x44>;
 };
+
+&soc {
+	lpass_q6_smmu: arm,smmu-lpass_q6@1600000 {
+		status = "ok";
+		compatible = "qcom,smmu-v2";
+		qcom,tz-device-id = "LPASS";
+		reg = <0x1600000 0x20000>;
+		qcom,register-save;
+		qcom,skip-init;
+		#global-interrupts = <1>;
+		#iommu-cells = <1>;
+		interrupts = <GIC_SPI 404 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 226 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 393 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 394 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 395 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 396 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 397 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 398 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 399 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 400 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 401 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 402 IRQ_TYPE_LEVEL_HIGH>,
+			<GIC_SPI 403 IRQ_TYPE_LEVEL_HIGH>;
+		vdd-supply = <&gdsc_hlos1_vote_lpass_adsp>;
+		qcom,regulator-names = "vdd";
+		clocks = <&gcc 220>;
+		clock-names = "lpass_q6_smmu_clocks";
+		#clock-cells = <1>;
+		attach-impl-defs = <0x6000 0x70>,
+			<0x6060 0x1055>,
+			<0x67a0 0x0>,
+			<0x67a4 0x0>,
+			<0x67a8 0x20>,
+			<0x67b0 0x0>,
+			<0x67b4 0x8>,
+			<0x67b8 0xc8>,
+			<0x67d0 0x4>,
+			<0x67dc 0x8>,
+			<0x67e0 0x8>,
+			<0x6a00 0x6>,
+			<0x6b00 0x3ff>,
+			<0x6b18 0xffff>,
+			<0x6b24 0x202>,
+			<0x6b28 0x10a00>,
+			<0x6b30 0x500>,
+			<0x6784 0x0>,
+			<0x678c 0x10>;
+	};
+};

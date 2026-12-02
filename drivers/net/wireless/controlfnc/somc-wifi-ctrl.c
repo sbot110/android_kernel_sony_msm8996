@@ -189,6 +189,9 @@ EXPORT_SYMBOL(somc_wifi_init);
 void somc_wifi_deinit(struct platform_device *pdev)
 {
 	if (bcmdhd_data) {
+		sysfs_remove_group(&pdev->dev.kobj, &wifi_attr_grp);
+		kfree(intf_macaddr);
+		intf_macaddr = NULL;
 		if (gpio_is_valid(bcmdhd_data->wlan_reg_on))
 			gpio_free(bcmdhd_data->wlan_reg_on);
 		if (!IS_ERR_OR_NULL(bcmdhd_data->pinctrl) &&

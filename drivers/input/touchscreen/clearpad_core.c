@@ -5351,13 +5351,11 @@ static int clearpad_device_open(struct input_dev *dev)
 
 	switch (this->state) {
 	case SYN_STATE_INIT:
+	case SYN_STATE_RUNNING:
 		rc = 0;
 		break;
 	case SYN_STATE_DISABLED:
 		rc = -ENODEV;
-		break;
-	case SYN_STATE_RUNNING:
-		rc = this->post_probe.done ? 0 : -ENODEV;
 		break;
 	default:
 		rc = -EBUSY;

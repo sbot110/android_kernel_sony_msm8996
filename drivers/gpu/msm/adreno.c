@@ -2241,6 +2241,7 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 
 	adreno_ringbuffer_set_global(adreno_dev, 0);
 
+	dev_info_once(device->dev, "adreno_start: mmu_start\n");
 	status = kgsl_mmu_start(device);
 	if (status)
 		goto error_boot_oob_clear;
@@ -2384,6 +2385,7 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	adreno_perfcounter_restore(adreno_dev);
 
 	/* Start the GPU */
+	dev_info_once(device->dev, "adreno_start: gpudev->start\n");
 	gpudev->start(adreno_dev);
 
 	/*
@@ -2404,9 +2406,12 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	/* Clear FSR here in case it is set from a previous pagefault */
 	kgsl_mmu_clear_fsr(&device->mmu);
 
+	dev_info_once(device->dev, "adreno_start: rb_start\n");
 	status = adreno_ringbuffer_start(adreno_dev);
 	if (status)
 		goto error_oob_clear;
+
+	dev_info_once(device->dev, "adreno_start: rb_start ok\n");
 
 	/*
 	 * At this point it is safe to assume that we recovered. Setting

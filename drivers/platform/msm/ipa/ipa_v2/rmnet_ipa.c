@@ -2010,8 +2010,8 @@ static int ipa_wwan_probe(struct platform_device *pdev)
 	pr_info("rmnet_ipa started initialization\n");
 
 	if (!ipa2_is_ready()) {
-		IPAWANERR("IPA driver not loaded\n");
-		return -ENODEV;
+		IPAWANERR("IPA driver not loaded, deferring probe\n");
+		return -EPROBE_DEFER;
 	}
 
 	ret = get_ipa_rmnet_dts_configuration(pdev, &ipa_rmnet_res);

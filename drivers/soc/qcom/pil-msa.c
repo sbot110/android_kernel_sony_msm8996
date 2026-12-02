@@ -566,29 +566,28 @@ static int pil_mss_reset(struct pil_desc *pil)
 	 * Bring subsystem out of reset and enable required
 	 * regulators and clocks.
 	 */
+	dev_info(pil->dev, "step40: pil_mss_reset start\n");
 	ret = pil_mss_power_up(drv);
 	if (ret)
 		goto err_power;
+	dev_info(pil->dev, "step40: pil_mss_power_up ok\n");
 
-	ret = pil_mss_enable_clks(drv);
-	if (ret)
-		goto err_clks;
-
-	if (!pil->minidump_ss || !pil->modem_ssr) {
-		/* Save state of modem debug register before full reset */
-		debug_val = readl_relaxed(drv->reg_base + QDSP6SS_DBG_CFG);
-	}
-
-	/* Assert reset to subsystem */
+	/* Assert reset to subsystem before clocks (Sony 4.4 MSM8996 order) */
 	pil_mss_assert_resets(drv);
 	/* Wait 6 32kHz sleep cycles for reset */
 	udelay(200);
 	ret = pil_mss_deassert_resets(drv);
 	if (ret)
-		goto err_restart;
+		goto err_clks;
+	dev_info(pil->dev, "step40: pil_mss_deassert_resets ok\n");
 
+	ret = pil_mss_enable_clks(drv);
+	if (ret)
+		goto err_clks;
+	dev_info(pil->dev, "step40: pil_mss_enable_clks ok\n");
+
+	(void)debug_val;
 	if (!pil->minidump_ss || !pil->modem_ssr) {
-		writel_relaxed(debug_val, drv->reg_base + QDSP6SS_DBG_CFG);
 		if (modem_dbg_cfg)
 			writel_relaxed(modem_dbg_cfg,
 				drv->reg_base + QDSP6SS_DBG_CFG);
@@ -620,12 +619,14 @@ static int pil_mss_reset(struct pil_desc *pil)
 	/* Make sure RMB regs are written before bringing modem out of reset */
 	mb();
 
+	dev_info(pil->dev, "step40: pil_q6v5_reset\n");
 	ret = pil_q6v5_reset(pil);
 	if (ret)
 		goto err_q6v5_reset;
 
 	/* Wait for MBA to start. Check for PBL and MBA errors while waiting. */
 	if (drv->self_auth) {
+		dev_info(pil->dev, "step40: wait_for_mba_ready\n");
 		ret = pil_msa_wait_for_mba_ready(drv);
 		if (ret)
 			goto err_q6v5_reset;
@@ -638,7 +639,6 @@ static int pil_mss_reset(struct pil_desc *pil)
 
 err_q6v5_reset:
 	modem_log_rmb_regs(drv->rmb_base);
-err_restart:
 	pil_mss_disable_clks(drv);
 	if (drv->ahb_clk_vote)
 		clk_disable_unprepare(drv->ahb_clk);
@@ -714,6 +714,8 @@ int pil_mss_reset_load_mba(struct pil_desc *pil)
 		ret = -ENOMEM;
 		goto err_invalid_fw;
 	}
+	dev_info(pil->dev, "step40: dma_alloc_attrs ok phys=%pa size=%zx\n",
+		 &mba_dp_phys, drv->mba_dp_size);
 
 	/* Make sure there are no mappings in PKMAP and fixmap */
 	kmap_flush_unused();
@@ -762,7 +764,9 @@ int pil_mss_reset_load_mba(struct pil_desc *pil)
 	fw = NULL;
 
 mss_reset:
+	dev_info(pil->dev, "step40: calling pil_mss_reset\n");
 	ret = pil_mss_reset(pil);
+	dev_info(pil->dev, "step40: pil_mss_reset returned %d\n", ret);
 	if (ret) {
 		dev_err(pil->dev, "MBA boot failed(rc:%d)\n", ret);
 		goto err_mss_reset;

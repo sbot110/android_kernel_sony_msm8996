@@ -1023,8 +1023,14 @@ error:
 
 int mdss_dsi_panel_create_fs(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 {
+	static bool registered;
 	int rc = 0;
 	char *path_name = "mdss_dsi_panel";
+
+	if (registered) {
+		dev_set_drvdata(&virtdev, ctrl_pdata);
+		return 0;
+	}
 
 	dev_set_name(&virtdev, "%s", path_name);
 	rc = device_register(&virtdev);
@@ -1041,6 +1047,7 @@ int mdss_dsi_panel_create_fs(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 	}
 
 	dev_set_drvdata(&virtdev, ctrl_pdata);
+	registered = true;
 
 err:
 	return rc;

@@ -60,6 +60,7 @@ struct dss_vreg {
 	int post_off_sleep;
 	bool lp_disable_allowed;
 	bool disabled;
+	int enable_count;
 };
 
 struct dss_gpio {

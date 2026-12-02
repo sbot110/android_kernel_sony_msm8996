@@ -2705,9 +2705,10 @@ static int _kgsl_iommu_probe(struct kgsl_device *device,
 		struct clk *c = devm_clk_get(&pdev->dev, cname);
 
 		if (IS_ERR(c)) {
-			dev_err(device->dev,
-				"dt: Couldn't get clock: %s\n", cname);
-			return -ENODEV;
+			if (PTR_ERR(c) != -EPROBE_DEFER)
+				dev_err(device->dev,
+					"dt: Couldn't get clock: %s\n", cname);
+			return PTR_ERR(c);
 		}
 		if (i >= KGSL_IOMMU_MAX_CLKS) {
 			dev_err(device->dev, "dt: too many clocks defined.\n");
@@ -2726,6 +2727,28 @@ static int _kgsl_iommu_probe(struct kgsl_device *device,
 	if (of_property_read_u32(node, "qcom,secure_align_mask",
 		&device->mmu.secure_align_mask))
 		device->mmu.secure_align_mask = 0xfff;
+
+	/* Defer before populating context-bank devices until arm-smmu is ready */
+	for_each_child_of_node(node, child) {
+		struct device_node *smmu_node;
+		const struct iommu_ops *ops;
+
+		if (!of_device_is_compatible(child, "qcom,smmu-kgsl-cb"))
+			continue;
+
+		smmu_node = of_parse_phandle(child, "iommus", 0);
+		if (!smmu_node)
+			continue;
+
+		ops = iommu_ops_from_fwnode(&smmu_node->fwnode);
+		of_node_put(smmu_node);
+		if (!ops) {
+			of_node_put(child);
+			if (pdev)
+				put_device(&pdev->dev);
+			return -EPROBE_DEFER;
+		}
+	}
 
 	/* Fill out the rest of the devices in the node */
 	of_platform_populate(node, NULL, NULL, &pdev->dev);

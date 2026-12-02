@@ -16,10 +16,14 @@
 #include <linux/of_device.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
+#include <linux/power_supply.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
+#include <linux/regulator/driver.h>
+#include <linux/regulator/machine.h>
 #include <linux/reset.h>
 #include <linux/slab.h>
+#include <linux/spinlock.h>
 
 #include <dt-bindings/phy/phy-qcom-qusb2.h>
 
@@ -66,6 +70,29 @@
 #define MSM8996_PORT_UTMI_STATUS			0xf4
 #define MSM8996_LINESTATE_DP			BIT(0)
 #define MSM8996_LINESTATE_DM			BIT(1)
+
+/* MSM8996 DPDM / QC charger detection & UTMI non-driving controls */
+#define QUSB2PHY_PORT_QC1			0x70
+#define VDM_SRC_EN				BIT(4)
+#define IDP_SRC_EN				BIT(3)
+#define VDP_SRC_EN				BIT(2)
+
+#define QUSB2PHY_PORT_QC2			0x74
+#define RDM_UP_EN				BIT(1)
+#define RDP_UP_EN				BIT(3)
+#define RPUM_LOW_EN				BIT(4)
+#define RPUP_LOW_EN				BIT(5)
+
+#define QUSB2PHY_PORT_UTMI_CTRL1		0xc0
+#define TERM_SELECT				BIT(4)
+#define XCVR_SELECT_FS				BIT(2)
+#define OP_MODE_NON_DRIVE			BIT(0)
+
+#define QUSB2PHY_PORT_UTMI_CTRL2		0xc4
+#define UTMI_ULPI_SEL				BIT(7)
+#define UTMI_TEST_MUX_SEL			BIT(6)
+
+#define PHY_PULSE_TIME_USEC			250
 
 /* QUSB2PHY_PLL_CORE_INPUT_OVERRIDE register bits */
 #define CORE_PLL_EN_FROM_RESET			BIT(4)
@@ -325,6 +352,7 @@ static const char * const qusb2_phy_vreg_names[] = {
  * @mode: current PHY mode
  */
 struct qusb2_phy {
+	struct device *dev;
 	struct phy *phy;
 	void __iomem *base;
 
@@ -355,7 +383,46 @@ struct qusb2_phy {
 	bool clocks_enabled;
 	bool ref_clk_enabled;
 	enum phy_mode mode;
+
+	int power_votes;
+	int dpdm_state;
+	bool dpdm_enabled;
+	bool dpdm_pulsing_enabled;
+	spinlock_t pulse_lock;
+	struct regulator_desc dpdm_rdesc;
+	struct regulator_dev *dpdm_rdev;
+	struct power_supply *dpdm_psy;
+	struct power_supply_desc dpdm_psy_desc;
 };
+
+static int qusb2_phy_power_get(struct qusb2_phy *qphy)
+{
+	int ret = 0;
+
+	if (qphy->power_votes == 0)
+		ret = regulator_bulk_enable(ARRAY_SIZE(qphy->vregs),
+					    qphy->vregs);
+	if (!ret)
+		qphy->power_votes++;
+
+	return ret;
+}
+
+static int qusb2_phy_power_put(struct qusb2_phy *qphy)
+{
+	int ret = 0;
+
+	if (qphy->power_votes <= 0)
+		return 0;
+
+	if (qphy->power_votes == 1)
+		ret = regulator_bulk_disable(ARRAY_SIZE(qphy->vregs),
+					     qphy->vregs);
+	if (!ret)
+		qphy->power_votes--;
+
+	return ret;
+}
 
 static inline void qusb2_write_mask(void __iomem *base, u32 offset,
 				    u32 val, u32 mask)
@@ -701,7 +768,7 @@ static int qusb2_phy_init_hw(struct phy *phy)
 	}
 
 	/* turn on regulator supplies */
-	ret = regulator_bulk_enable(ARRAY_SIZE(qphy->vregs), qphy->vregs);
+	ret = qusb2_phy_power_get(qphy);
 	if (ret) {
 		/* Bulk rollback errors are not exposed by the regulator core. */
 		qphy->quarantined = true;
@@ -821,8 +888,7 @@ assert_phy_reset:
 	}
 	qusb2_phy_disable_clocks(qphy);
 poweroff_phy:
-	cleanup_ret = regulator_bulk_disable(ARRAY_SIZE(qphy->vregs),
-					     qphy->vregs);
+	cleanup_ret = qusb2_phy_power_put(qphy);
 	if (cleanup_ret) {
 		dev_err(&phy->dev, "failed to release PHY supplies: %d\n",
 			cleanup_ret);
@@ -835,11 +901,6 @@ out:
 
 static int qusb2_phy_init(struct phy *phy)
 {
-	struct qusb2_phy *qphy = phy_get_drvdata(phy);
-
-	if (qphy->cfg == &msm8996_dora_phy_cfg)
-		dev_warn(&phy->dev, "Dora QUSB2 experimental: fixed peripheral mode only; Sony charger/DPDM handoff is not qualified\n");
-
 	return qusb2_phy_init_hw(phy);
 }
 
@@ -872,7 +933,7 @@ static int qusb2_phy_exit(struct phy *phy)
 	}
 	qusb2_phy_disable_clocks(qphy);
 
-	ret = regulator_bulk_disable(ARRAY_SIZE(qphy->vregs), qphy->vregs);
+	ret = qusb2_phy_power_put(qphy);
 	if (ret) {
 		qphy->quarantined = true;
 		goto out;
@@ -891,6 +952,267 @@ static const struct phy_ops qusb2_phy_gen_ops = {
 	.set_mode	= qusb2_phy_set_mode,
 	.owner		= THIS_MODULE,
 };
+
+static int qusb2_phy_clear_qc(struct qusb2_phy *qphy)
+{
+	int ret;
+
+	if (!qphy->dpdm_pulsing_enabled)
+		return 0;
+
+	ret = clk_prepare_enable(qphy->cfg_ahb_clk);
+	if (ret)
+		return ret;
+
+	writel(0x00, qphy->base + QUSB2PHY_PORT_QC1);
+	writel(0x00, qphy->base + QUSB2PHY_PORT_QC2);
+	readl(qphy->base + QUSB2PHY_PORT_QC2);
+	clk_disable_unprepare(qphy->cfg_ahb_clk);
+
+	return 0;
+}
+
+static int qusb2_phy_update_dpdm(struct qusb2_phy *qphy, int value)
+{
+	unsigned long flags;
+	u32 reg;
+	int ret = 0;
+
+	switch (value) {
+	case POWER_SUPPLY_DP_DM_DPF_DMF:
+		mutex_lock(&qphy->lock);
+		if (qphy->quarantined) {
+			ret = -EIO;
+			goto unlock_dpdm;
+		}
+		if (!qphy->dpdm_enabled) {
+			ret = qusb2_phy_power_get(qphy);
+			if (ret)
+				goto unlock_dpdm;
+			if (!qphy->phy_initialized) {
+				ret = qusb2_phy_enable_clocks(qphy, false);
+				if (ret) {
+					qusb2_phy_power_put(qphy);
+					goto unlock_dpdm;
+				}
+				reset_control_assert(qphy->phy_reset);
+				usleep_range(100, 150);
+				reset_control_deassert(qphy->phy_reset);
+				writel(TERM_SELECT | XCVR_SELECT_FS |
+				       OP_MODE_NON_DRIVE,
+				       qphy->base + QUSB2PHY_PORT_UTMI_CTRL1);
+				writel(UTMI_ULPI_SEL | UTMI_TEST_MUX_SEL,
+				       qphy->base + QUSB2PHY_PORT_UTMI_CTRL2);
+				qusb2_setbits(qphy->base,
+					qphy->cfg->regs[QUSB2PHY_PORT_POWERDOWN],
+					qphy->cfg->disable_ctrl);
+				readl(qphy->base +
+				      qphy->cfg->regs[QUSB2PHY_PORT_POWERDOWN]);
+				qusb2_phy_disable_clocks(qphy);
+			}
+			qphy->dpdm_enabled = true;
+		}
+		ret = qusb2_phy_clear_qc(qphy);
+		if (!ret)
+			qphy->dpdm_state = value;
+unlock_dpdm:
+		mutex_unlock(&qphy->lock);
+		return ret;
+
+	case POWER_SUPPLY_DP_DM_DPR_DMR:
+		mutex_lock(&qphy->lock);
+		if (qphy->dpdm_enabled) {
+			ret = qusb2_phy_clear_qc(qphy);
+			if (!ret) {
+				ret = qusb2_phy_power_put(qphy);
+				if (!ret)
+					qphy->dpdm_enabled = false;
+			}
+		}
+		if (!ret)
+			qphy->dpdm_state = value;
+		mutex_unlock(&qphy->lock);
+		return ret;
+
+	case POWER_SUPPLY_DP_DM_DP0P6_DMF:
+	case POWER_SUPPLY_DP_DM_DP0P6_DM3P3:
+	case POWER_SUPPLY_DP_DM_DP_PULSE:
+	case POWER_SUPPLY_DP_DM_DM_PULSE:
+		if (!qphy->dpdm_pulsing_enabled) {
+			qphy->dpdm_state = value;
+			return 0;
+		}
+
+		ret = clk_prepare_enable(qphy->cfg_ahb_clk);
+		if (ret)
+			return ret;
+
+		if (value == POWER_SUPPLY_DP_DM_DP0P6_DMF) {
+			writel(VDP_SRC_EN, qphy->base + QUSB2PHY_PORT_QC1);
+			readl(qphy->base + QUSB2PHY_PORT_QC1);
+		} else if (value == POWER_SUPPLY_DP_DM_DP0P6_DM3P3) {
+			writel(VDP_SRC_EN, qphy->base + QUSB2PHY_PORT_QC1);
+			writel(RPUM_LOW_EN | RDM_UP_EN,
+			       qphy->base + QUSB2PHY_PORT_QC2);
+			readl(qphy->base + QUSB2PHY_PORT_QC2);
+		} else if (value == POWER_SUPPLY_DP_DM_DP_PULSE) {
+			spin_lock_irqsave(&qphy->pulse_lock, flags);
+			reg = readl(qphy->base + QUSB2PHY_PORT_QC2);
+			reg |= RDP_UP_EN | RPUP_LOW_EN;
+			writel(reg, qphy->base + QUSB2PHY_PORT_QC2);
+			readl(qphy->base + QUSB2PHY_PORT_QC2);
+			udelay(PHY_PULSE_TIME_USEC);
+
+			reg = readl(qphy->base + QUSB2PHY_PORT_QC1);
+			reg |= VDP_SRC_EN;
+			writel(reg, qphy->base + QUSB2PHY_PORT_QC1);
+
+			reg = readl(qphy->base + QUSB2PHY_PORT_QC2);
+			reg &= ~(RDP_UP_EN | RPUP_LOW_EN);
+			writel(reg, qphy->base + QUSB2PHY_PORT_QC2);
+			readl(qphy->base + QUSB2PHY_PORT_QC2);
+			spin_unlock_irqrestore(&qphy->pulse_lock, flags);
+			usleep_range(2000, 3000);
+		} else {
+			spin_lock_irqsave(&qphy->pulse_lock, flags);
+			reg = readl(qphy->base + QUSB2PHY_PORT_QC1);
+			reg |= VDM_SRC_EN;
+			writel(reg, qphy->base + QUSB2PHY_PORT_QC1);
+
+			reg = readl(qphy->base + QUSB2PHY_PORT_QC2);
+			reg &= ~(RDM_UP_EN | RPUM_LOW_EN);
+			writel(reg, qphy->base + QUSB2PHY_PORT_QC2);
+			readl(qphy->base + QUSB2PHY_PORT_QC2);
+			udelay(PHY_PULSE_TIME_USEC);
+
+			reg = readl(qphy->base + QUSB2PHY_PORT_QC2);
+			reg |= RPUM_LOW_EN | RDM_UP_EN;
+			writel(reg, qphy->base + QUSB2PHY_PORT_QC2);
+
+			reg = readl(qphy->base + QUSB2PHY_PORT_QC1);
+			reg &= ~VDM_SRC_EN;
+			writel(reg, qphy->base + QUSB2PHY_PORT_QC1);
+			readl(qphy->base + QUSB2PHY_PORT_QC1);
+			spin_unlock_irqrestore(&qphy->pulse_lock, flags);
+			usleep_range(2000, 3000);
+		}
+		clk_disable_unprepare(qphy->cfg_ahb_clk);
+		qphy->dpdm_state = value;
+		return 0;
+
+	default:
+		dev_err(qphy->dev, "Invalid DPDM state(%d)\n", value);
+		return -EINVAL;
+	}
+}
+
+static int qusb2_phy_dpdm_enable(struct regulator_dev *rdev)
+{
+	struct qusb2_phy *qphy = rdev_get_drvdata(rdev);
+
+	return qusb2_phy_update_dpdm(qphy, POWER_SUPPLY_DP_DM_DPF_DMF);
+}
+
+static int qusb2_phy_dpdm_disable(struct regulator_dev *rdev)
+{
+	struct qusb2_phy *qphy = rdev_get_drvdata(rdev);
+
+	return qusb2_phy_update_dpdm(qphy, POWER_SUPPLY_DP_DM_DPR_DMR);
+}
+
+static int qusb2_phy_dpdm_is_enabled(struct regulator_dev *rdev)
+{
+	struct qusb2_phy *qphy = rdev_get_drvdata(rdev);
+	int enabled;
+
+	mutex_lock(&qphy->lock);
+	enabled = qphy->dpdm_enabled;
+	mutex_unlock(&qphy->lock);
+
+	return enabled;
+}
+
+static const struct regulator_ops qusb2_phy_dpdm_ops = {
+	.enable		= qusb2_phy_dpdm_enable,
+	.disable	= qusb2_phy_dpdm_disable,
+	.is_enabled	= qusb2_phy_dpdm_is_enabled,
+};
+
+static enum power_supply_property qusb2_phy_dpdm_props[] = {
+	POWER_SUPPLY_PROP_DP_DM,
+};
+
+static int qusb2_phy_dpdm_get_prop(struct power_supply *psy,
+				   enum power_supply_property psp,
+				   union power_supply_propval *val)
+{
+	struct qusb2_phy *qphy = power_supply_get_drvdata(psy);
+
+	if (psp != POWER_SUPPLY_PROP_DP_DM)
+		return -EINVAL;
+
+	val->intval = qphy->dpdm_state;
+	return 0;
+}
+
+static int qusb2_phy_dpdm_set_prop(struct power_supply *psy,
+				   enum power_supply_property psp,
+				   const union power_supply_propval *val)
+{
+	struct qusb2_phy *qphy = power_supply_get_drvdata(psy);
+
+	if (psp != POWER_SUPPLY_PROP_DP_DM)
+		return -EINVAL;
+
+	return qusb2_phy_update_dpdm(qphy, val->intval);
+}
+
+static int qusb2_phy_dpdm_init(struct device *dev, struct qusb2_phy *qphy)
+{
+	struct regulator_config cfg = {};
+	struct regulator_init_data *init_data;
+	struct power_supply_config psy_cfg = {};
+
+	init_data = devm_kzalloc(dev, sizeof(*init_data), GFP_KERNEL);
+	if (!init_data)
+		return -ENOMEM;
+
+	init_data->constraints.valid_ops_mask |= REGULATOR_CHANGE_STATUS;
+	qphy->dpdm_rdesc.owner = THIS_MODULE;
+	qphy->dpdm_rdesc.type = REGULATOR_VOLTAGE;
+	qphy->dpdm_rdesc.ops = &qusb2_phy_dpdm_ops;
+	qphy->dpdm_rdesc.name = kbasename(dev->of_node->full_name);
+
+	cfg.dev = dev;
+	cfg.init_data = init_data;
+	cfg.driver_data = qphy;
+	cfg.of_node = dev->of_node;
+
+	qphy->dpdm_rdev = devm_regulator_register(dev, &qphy->dpdm_rdesc, &cfg);
+	if (IS_ERR(qphy->dpdm_rdev))
+		return PTR_ERR(qphy->dpdm_rdev);
+
+	qphy->dpdm_pulsing_enabled = of_property_read_bool(dev->of_node,
+						"qcom,enable-dpdm-pulsing");
+	if (qphy->dpdm_pulsing_enabled) {
+		qphy->dpdm_psy_desc.name = "dpdm";
+		qphy->dpdm_psy_desc.type = POWER_SUPPLY_TYPE_USB;
+		qphy->dpdm_psy_desc.properties = qusb2_phy_dpdm_props;
+		qphy->dpdm_psy_desc.num_properties =
+			ARRAY_SIZE(qusb2_phy_dpdm_props);
+		qphy->dpdm_psy_desc.get_property = qusb2_phy_dpdm_get_prop;
+		qphy->dpdm_psy_desc.set_property = qusb2_phy_dpdm_set_prop;
+
+		psy_cfg.drv_data = qphy;
+		psy_cfg.of_node = dev->of_node;
+		qphy->dpdm_psy = devm_power_supply_register(dev,
+						&qphy->dpdm_psy_desc, &psy_cfg);
+		if (IS_ERR(qphy->dpdm_psy))
+			return PTR_ERR(qphy->dpdm_psy);
+	}
+
+	return 0;
+}
 
 static const struct of_device_id qusb2_phy_of_match_table[] = {
 	{
@@ -944,7 +1266,9 @@ static int qusb2_phy_probe(struct platform_device *pdev)
 	qphy = devm_kzalloc(dev, sizeof(*qphy), GFP_KERNEL);
 	if (!qphy)
 		return -ENOMEM;
+	qphy->dev = dev;
 	mutex_init(&qphy->lock);
+	spin_lock_init(&qphy->pulse_lock);
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	qphy->base = devm_ioremap_resource(dev, res);
@@ -1053,6 +1377,14 @@ static int qusb2_phy_probe(struct platform_device *pdev)
 	ret = devm_add_action_or_reset(dev, qusb2_phy_disable_runtime_pm, dev);
 	if (ret)
 		return ret;
+
+	if (qphy->cfg == &msm8996_dora_phy_cfg) {
+		ret = qusb2_phy_dpdm_init(dev, qphy);
+		if (ret) {
+			dev_err(dev, "failed to init DPDM provider, %d\n", ret);
+			return ret;
+		}
+	}
 
 	phy_provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
 	if (!IS_ERR(phy_provider))

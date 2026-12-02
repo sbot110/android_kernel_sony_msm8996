@@ -270,6 +270,8 @@ struct arm_smmu_device {
 #define ARM_SMMU_OPT_NO_DYNAMIC_ASID	(1 << 8)
 #define ARM_SMMU_OPT_HALT		(1 << 9)
 #define ARM_SMMU_OPT_MMU500_ERRATA1	(1 << 10)
+#define ARM_SMMU_OPT_NO_SMR_CHECK	(1 << 11)
+#define ARM_SMMU_OPT_RESTORE_REGS	(1 << 12)
 	u32				options;
 	enum arm_smmu_arch_version	version;
 	enum arm_smmu_implementation	model;
@@ -465,6 +467,8 @@ static struct arm_smmu_option_prop arm_smmu_options[] = {
 	{ ARM_SMMU_OPT_NO_DYNAMIC_ASID, "qcom,no-dynamic-asid" },
 	{ ARM_SMMU_OPT_HALT, "qcom,enable-smmu-halt"},
 	{ ARM_SMMU_OPT_MMU500_ERRATA1, "qcom,mmu500-errata-1" },
+	{ ARM_SMMU_OPT_NO_SMR_CHECK, "qcom,no-smr-check" },
+	{ ARM_SMMU_OPT_RESTORE_REGS, "qcom,restore-on-enable" },
 	{ 0, NULL},
 };
 
@@ -2921,7 +2925,8 @@ static void arm_smmu_test_smr_masks(struct arm_smmu_device *smmu)
 	/* For slave side secure targets, as we can't write to the
 	 * global space, set the sme mask values to default.
 	 */
-	if (arm_smmu_is_static_cb(smmu)) {
+	if (arm_smmu_is_static_cb(smmu) ||
+	    (smmu->options & ARM_SMMU_OPT_NO_SMR_CHECK)) {
 		smmu->streamid_mask = SID_MASK;
 		smmu->smr_mask_mask = SMR_MASK_MASK;
 		return;
@@ -2961,6 +2966,8 @@ static void arm_smmu_test_smr_masks(struct arm_smmu_device *smmu)
 	writel_relaxed(smr, gr0_base + ARM_SMMU_GR0_SMR(idx));
 	smr = readl_relaxed(gr0_base + ARM_SMMU_GR0_SMR(idx));
 	smmu->smr_mask_mask = smr >> SMR_MASK_SHIFT;
+
+	writel_relaxed(0, gr0_base + ARM_SMMU_GR0_SMR(idx));
 }
 
 static int arm_smmu_find_sme(struct arm_smmu_smr *smrs, u32 count, u16 id,
@@ -5179,6 +5186,38 @@ static int arm_smmu_init_clocks(struct arm_smmu_power_resources *pwr)
 	return 0;
 }
 
+static void arm_smmu_restore_registers(struct arm_smmu_device *smmu)
+{
+	int i;
+
+	arm_smmu_device_reset(smmu);
+
+	for (i = 0; i < smmu->num_mapping_groups; ++i) {
+		if (smmu->s2crs[i].attach_count > 0 ||
+		    smmu->s2crs[i].cb_handoff)
+			arm_smmu_write_sme(smmu, i);
+	}
+
+	for (i = 0; i < smmu->num_context_banks; ++i) {
+		struct arm_smmu_cb *cb = &smmu->cbs[i];
+		struct arm_smmu_domain *smmu_domain;
+
+		if (!cb->cfg)
+			continue;
+
+		smmu_domain = cb_cfg_to_smmu_domain(cb->cfg);
+		arm_smmu_write_context_bank(smmu, i, smmu_domain->attributes);
+		writel_relaxed(cb->actlr,
+			       ARM_SMMU_CB(smmu, i) + ARM_SMMU_CB_ACTLR);
+	}
+
+	writel_relaxed(QCOM_DUMMY_VAL,
+		       ARM_SMMU_GR0(smmu) + ARM_SMMU_GR0_TLBIALLH);
+	writel_relaxed(QCOM_DUMMY_VAL,
+		       ARM_SMMU_GR0(smmu) + ARM_SMMU_GR0_TLBIALLNSNH);
+	arm_smmu_tlb_sync_global(smmu);
+}
+
 static int regulator_notifier(struct notifier_block *nb,
 			      unsigned long event, void *data)
 {
@@ -5190,6 +5229,10 @@ static int regulator_notifier(struct notifier_block *nb,
 	    event != REGULATOR_EVENT_ENABLE)
 		return NOTIFY_OK;
 
+	if (event == REGULATOR_EVENT_PRE_DISABLE &&
+	    !(smmu->options & ARM_SMMU_OPT_HALT))
+		return NOTIFY_OK;
+
 	ret = arm_smmu_prepare_clocks(smmu->pwr);
 	if (ret)
 		goto out;
@@ -5198,12 +5241,16 @@ static int regulator_notifier(struct notifier_block *nb,
 	if (ret)
 		goto unprepare_clock;
 
-	if (event == REGULATOR_EVENT_PRE_DISABLE)
+	if (event == REGULATOR_EVENT_PRE_DISABLE) {
 		qsmmuv2_halt(smmu);
-	else if (event == REGULATOR_EVENT_ENABLE) {
-		if (arm_smmu_restore_sec_cfg(smmu, 0))
-			goto power_off;
-		qsmmuv2_resume(smmu);
+	} else if (event == REGULATOR_EVENT_ENABLE) {
+		if (smmu->options & ARM_SMMU_OPT_RESTORE_REGS) {
+			arm_smmu_restore_registers(smmu);
+		} else {
+			if (arm_smmu_restore_sec_cfg(smmu, 0))
+				goto power_off;
+			qsmmuv2_resume(smmu);
+		}
 	}
 power_off:
 	arm_smmu_power_off_atomic(smmu->pwr);
@@ -5220,7 +5267,7 @@ static int register_regulator_notifier(struct arm_smmu_device *smmu)
 	int ret = 0, num_consumers;
 	struct arm_smmu_power_resources *pwr = smmu->pwr;
 
-	if (!(smmu->options & ARM_SMMU_OPT_HALT))
+	if (!(smmu->options & (ARM_SMMU_OPT_HALT | ARM_SMMU_OPT_RESTORE_REGS)))
 		goto out;
 
 	num_consumers = pwr->num_gdscs;

@@ -29,6 +29,8 @@
 #include "msm8996-sony-xperia-tone-venus-context-banks.dtsi"
 #include "msm8996-sony-xperia-tone-venus-bus.dtsi"
 #include "msm8996-sony-xperia-tone-gpu.dtsi"
+#include "msm8996-sony-xperia-tone-adsp.dtsi"
+#include "msm8996-sony-xperia-tone-audio.dtsi"
 #include "msm8996-sony-xperia-tone-touch.dtsi"
 
 / {
@@ -42,6 +44,8 @@
 /* Use the original Tone electrical tuning with the native PHY provider. */
 &hsusb_phy1 {
 	compatible = "sony,dora-qusb2-phy", "qcom,msm8996-qusb2-phy";
+	#regulator-cells = <0>;
+	qcom,enable-dpdm-pulsing;
 };
 
 /*

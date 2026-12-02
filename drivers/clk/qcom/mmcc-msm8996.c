@@ -27,6 +27,7 @@
 #include <linux/of_platform.h>
 #include <linux/regulator/consumer.h>
 #include <linux/soc/qcom/smd-rpm.h>
+#include <linux/pm_opp.h>
 
 #include <dt-bindings/clock/qcom,mmcc-msm8996.h>
 
@@ -664,7 +665,7 @@ static struct clk_rcg2 pclk0_clk_src = {
 		.parent_names = mmss_xo_dsi0pll_dsi1pll,
 		.num_parents = 3,
 		.ops = &clk_pixel_ops,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 	},
 };
 
@@ -678,7 +679,7 @@ static struct clk_rcg2 pclk1_clk_src = {
 		.parent_names = mmss_xo_dsi0pll_dsi1pll,
 		.num_parents = 3,
 		.ops = &clk_pixel_ops,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 	},
 };
 
@@ -772,7 +773,7 @@ static struct clk_rcg2 byte0_clk_src = {
 		.parent_names = mmss_xo_dsibyte,
 		.num_parents = 3,
 		.ops = &clk_byte2_ops,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 	},
 };
 
@@ -785,7 +786,7 @@ static struct clk_rcg2 byte1_clk_src = {
 		.parent_names = mmss_xo_dsibyte,
 		.num_parents = 3,
 		.ops = &clk_byte2_ops,
-		.flags = CLK_SET_RATE_PARENT,
+		.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 	},
 };
 
@@ -803,6 +804,7 @@ static struct clk_rcg2 esc0_clk_src = {
 		.name = "esc0_clk_src",
 		.parent_names = mmss_xo_dsibyte,
 		.num_parents = 3,
+		.flags = CLK_DONT_HOLD_STATE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -816,6 +818,7 @@ static struct clk_rcg2 esc1_clk_src = {
 		.name = "esc1_clk_src",
 		.parent_names = mmss_xo_dsibyte,
 		.num_parents = 3,
+		.flags = CLK_DONT_HOLD_STATE,
 		.ops = &clk_rcg2_ops,
 	},
 };
@@ -1863,7 +1866,7 @@ static struct clk_branch mdss_pclk0_clk = {
 			.name = "mdss_pclk0_clk",
 			.parent_names = (const char *[]){ "pclk0_clk_src" },
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
+			.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1878,7 +1881,7 @@ static struct clk_branch mdss_pclk1_clk = {
 			.name = "mdss_pclk1_clk",
 			.parent_names = (const char *[]){ "pclk1_clk_src" },
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
+			.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1953,7 +1956,7 @@ static struct clk_branch mdss_byte0_clk = {
 			.name = "mdss_byte0_clk",
 			.parent_names = (const char *[]){ "byte0_clk_src" },
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
+			.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1968,7 +1971,7 @@ static struct clk_branch mdss_byte1_clk = {
 			.name = "mdss_byte1_clk",
 			.parent_names = (const char *[]){ "byte1_clk_src" },
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
+			.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1983,7 +1986,7 @@ static struct clk_branch mdss_esc0_clk = {
 			.name = "mdss_esc0_clk",
 			.parent_names = (const char *[]){ "esc0_clk_src" },
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
+			.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -1998,7 +2001,7 @@ static struct clk_branch mdss_esc1_clk = {
 			.name = "mdss_esc1_clk",
 			.parent_names = (const char *[]){ "esc1_clk_src" },
 			.num_parents = 1,
-			.flags = CLK_SET_RATE_PARENT,
+			.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -3432,6 +3435,7 @@ struct msm8996_gfx {
 	struct clk_init_data src_init;
 	struct clk_vdd_class vdd;
 	struct regulator *supplies[2];
+	struct regulator *mx_ao;
 	struct qcom_smd_rpm *rpm;
 	struct notifier_block rate_nb;
 	struct clk_hw_onecell_data *data;
@@ -3440,6 +3444,8 @@ struct msm8996_gfx {
 	int *votes;
 	unsigned int levels;
 	bool v31;
+	struct device *opp_dev;
+	unsigned int opp_added;
 };
 
 static const struct of_device_id msm8996_gfx_match_table[] = {
@@ -3517,6 +3523,13 @@ static void msm8996_gfx_notifier_unregister(void *data)
 	clk_notifier_unregister(gfx->src.clkr.hw.clk, &gfx->rate_nb);
 }
 
+static void msm8996_gfx_mx_ao_disable(void *data)
+{
+	struct regulator *mx_ao = data;
+
+	regulator_disable(mx_ao);
+}
+
 static int msm8996_gfx_read_plan(struct device *dev, struct msm8996_gfx *gfx)
 {
 	struct nvmem_cell *cell;
@@ -3581,6 +3594,94 @@ static int msm8996_gfx_read_plan(struct device *dev, struct msm8996_gfx *gfx)
 	return 0;
 }
 
+static void msm8996_gfx_opp_remove(void *data)
+{
+	struct msm8996_gfx *gfx = data;
+	unsigned int i;
+
+	if (!gfx->opp_dev)
+		return;
+	for (i = 1; i <= gfx->opp_added; i++)
+		dev_pm_opp_remove(gfx->opp_dev, gfx->fmax[i]);
+	put_device(gfx->opp_dev);
+	gfx->opp_dev = NULL;
+}
+
+static void msm8996_gfx_init_plls(struct device *dev, struct regmap *regmap)
+{
+	static const struct {
+		const char *name;
+		u32 offset;
+	} plls[] = {
+		{ "mmpll2", 0x4100 },
+		{ "mmpll8", 0x4130 },
+		{ "mmpll9", 0x4200 },
+	};
+	unsigned int i;
+	u32 mode, lval, uctl, cctl, cmd, cfg;
+
+	if (!regmap)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(plls); i++) {
+		u32 base = plls[i].offset;
+
+		regmap_read(regmap, base + 0x00, &mode);
+		regmap_read(regmap, base + 0x04, &lval);
+		regmap_read(regmap, base + 0x10, &uctl);
+		regmap_read(regmap, base + 0x18, &cctl);
+		/* Ensure PLL MAIN_OUTPUT_EN (Sony 4.4 enable_config = 0x1) */
+		if (!(uctl & BIT(0)))
+			regmap_update_bits(regmap, base + 0x10, BIT(0), BIT(0));
+		dev_info(dev, "%s: mode=0x%08x l=%u uctl=0x%08x cctl=0x%08x\n",
+			 plls[i].name, mode, lval, uctl, cctl);
+	}
+	regmap_read(regmap, 0x4000, &cmd);
+	regmap_read(regmap, 0x4004, &cfg);
+	dev_info(dev, "gfx3d_rcg: cmd=0x%08x cfg=0x%08x\n", cmd, cfg);
+}
+
+static int msm8996_gfx_populate_opp(struct device *dev, struct msm8996_gfx *gfx)
+{
+	struct device_node *opp_np;
+	struct platform_device *opp_pdev;
+	unsigned int i;
+	int uv, ret;
+
+	msm8996_gfx_init_plls(dev, mmpll2_early.clkr.regmap);
+
+	opp_np = of_parse_phandle(dev->of_node, "qcom,gfx-opp-handle", 0);
+	if (!opp_np)
+		return 0;
+
+	opp_pdev = of_find_device_by_node(opp_np);
+	of_node_put(opp_np);
+	if (!opp_pdev)
+		return -EPROBE_DEFER;
+
+	gfx->opp_dev = &opp_pdev->dev;
+	for (i = 1; i < gfx->levels; i++) {
+		uv = regulator_list_corner_voltage(gfx->supplies[0],
+						   gfx->corners[i * 2]);
+		if (uv <= 0) {
+			ret = uv < 0 ? uv : -EINVAL;
+			goto err_remove;
+		}
+		ret = dev_pm_opp_add(gfx->opp_dev, gfx->fmax[i], uv);
+		if (ret)
+			goto err_remove;
+		gfx->opp_added = i;
+	}
+	dev_info(dev, "populated %u GPU OPPs on %s\n", gfx->opp_added,
+		 dev_name(gfx->opp_dev));
+
+	return devm_add_action_or_reset(dev, msm8996_gfx_opp_remove, gfx);
+
+err_remove:
+	msm8996_gfx_opp_remove(gfx);
+	return ret;
+}
+
 static int msm8996_gfx_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -3606,6 +3707,12 @@ static int msm8996_gfx_probe(struct platform_device *pdev)
 	gfx->supplies[1] = devm_regulator_get(dev, "vdd-mx");
 	if (IS_ERR(gfx->supplies[1]))
 		return PTR_ERR(gfx->supplies[1]);
+	gfx->mx_ao = devm_regulator_get_optional(dev, "vdd-mx-ao");
+	if (IS_ERR(gfx->mx_ao)) {
+		if (PTR_ERR(gfx->mx_ao) != -ENODEV)
+			return PTR_ERR(gfx->mx_ao);
+		gfx->mx_ao = NULL;
+	}
 	ret = msm8996_gfx_read_plan(dev, gfx);
 	if (ret)
 		return ret;
@@ -3614,6 +3721,29 @@ static int msm8996_gfx_probe(struct platform_device *pdev)
 		gfx->rpm = qcom_smd_rpm_get(dev);
 		if (IS_ERR(gfx->rpm))
 			return PTR_ERR(gfx->rpm);
+	}
+	if (gfx->mx_ao) {
+		/*
+		 * Hold VDD_MX (PM8994 S2, RPM_CORNER_ACTIVE) at SUPER_TURBO
+		 * while Kryo CPU/CBF clock controllers remain in read-only
+		 * observation mode; otherwise disabling GFX3D_CLK_SRC drops
+		 * APPS's sole smpa2 vote to 0 and collapses CPU PLLs + DRAM.
+		 */
+		ret = regulator_set_voltage(gfx->mx_ao, 7, 7);
+		if (ret)
+			return ret;
+		ret = regulator_enable(gfx->mx_ao);
+		if (ret)
+			return ret;
+		ret = qcom_rpm_corner_sync(gfx->mx_ao, true);
+		if (ret) {
+			regulator_disable(gfx->mx_ao);
+			return ret;
+		}
+		ret = devm_add_action_or_reset(dev,
+				msm8996_gfx_mx_ao_disable, gfx->mx_ao);
+		if (ret)
+			return ret;
 	}
 	gfx->data = devm_kzalloc(dev, sizeof(*gfx->data) +
 				nclks * sizeof(gfx->data->hws[0]), GFP_KERNEL);
@@ -3664,6 +3794,9 @@ static int msm8996_gfx_probe(struct platform_device *pdev)
 		if (ret)
 			return ret;
 	}
+	ret = msm8996_gfx_populate_opp(dev, gfx);
+	if (ret)
+		return ret;
 	platform_set_drvdata(pdev, gfx);
 	return devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, gfx->data);
 }

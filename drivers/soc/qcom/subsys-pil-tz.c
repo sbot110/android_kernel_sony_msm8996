@@ -166,17 +166,41 @@ static struct msm_bus_scale_pdata scm_pas_bus_pdata = {
 };
 
 static uint32_t scm_perf_client;
+static int scm_pas_crypto_id = MSM_BUS_MASTER_CRYPTO_CORE0;
 static int scm_pas_bw_count;
 static DEFINE_MUTEX(scm_pas_bw_mutex);
+
+static void scm_pas_register_client_locked(int id)
+{
+	if (scm_perf_client)
+		return;
+
+	scm_pas_bw_tbl[0].vectors[0].src = id;
+	scm_pas_bw_tbl[1].vectors[0].src = id;
+	scm_perf_client = msm_bus_scale_register_client(&scm_pas_bus_pdata);
+	if (!scm_perf_client && id != MSM_BUS_MASTER_CRYPTO_CORE0) {
+		scm_pas_bw_tbl[0].vectors[0].src = MSM_BUS_MASTER_CRYPTO_CORE0;
+		scm_pas_bw_tbl[1].vectors[0].src = MSM_BUS_MASTER_CRYPTO_CORE0;
+		scm_perf_client =
+			msm_bus_scale_register_client(&scm_pas_bus_pdata);
+	}
+}
 
 static int scm_pas_enable_bw(void)
 {
 	int ret = 0;
 
-	if (!scm_perf_client)
-		return -EINVAL;
-
 	mutex_lock(&scm_pas_bw_mutex);
+	if (!scm_perf_client)
+		scm_pas_register_client_locked(scm_pas_crypto_id);
+
+	if (!scm_perf_client) {
+		pr_err("scm-pas: bus client not registered (crypto_id=%d)\n",
+			scm_pas_crypto_id);
+		mutex_unlock(&scm_pas_bw_mutex);
+		return -EINVAL;
+	}
+
 	if (!scm_pas_bw_count) {
 		ret = msm_bus_scale_client_update_request(scm_perf_client, 1);
 		if (ret)
@@ -205,19 +229,13 @@ static void scm_pas_disable_bw(void)
 
 static void scm_pas_init(int id)
 {
-	static int is_inited;
-
-	if (is_inited)
-		return;
-
-	scm_pas_bw_tbl[0].vectors[0].src = id;
-	scm_pas_bw_tbl[1].vectors[0].src = id;
-
-	scm_perf_client = msm_bus_scale_register_client(&scm_pas_bus_pdata);
+	mutex_lock(&scm_pas_bw_mutex);
+	scm_pas_crypto_id = id;
+	scm_pas_register_client_locked(id);
 	if (!scm_perf_client)
-		pr_warn("scm-pas: Unable to register bus client\n");
-
-	is_inited = 1;
+		pr_warn("scm-pas: Deferring bus client registration (id=%d)\n",
+			id);
+	mutex_unlock(&scm_pas_bw_mutex);
 }
 
 static int of_read_clocks(struct device *dev, struct clk ***clks_ref,
@@ -612,15 +630,11 @@ static int pil_init_image_trusted(struct pil_desc *pil,
 	struct pil_tz_data *d = desc_to_data(pil);
 	u32 scm_ret = 0;
 	void *mdata_buf;
+	dma_addr_t mdata_dma = 0;
+	struct device mdata_dev = {0};
+	unsigned long dma_attrs = DMA_ATTR_STRONGLY_ORDERED;
 	int ret;
 	struct scm_desc desc = {0};
-	struct pil_map_fw_info map_fw_info = {
-		.attrs = pil->attrs,
-		.region = region,
-		.base_addr = mdata_phys,
-		.dev = pil->dev,
-	};
-	void *map_data = pil->map_data ? pil->map_data : &map_fw_info;
 
 	if (d->subsys_desc.no_auth)
 		return 0;
@@ -629,24 +643,34 @@ static int pil_init_image_trusted(struct pil_desc *pil,
 	if (ret)
 		return ret;
 
-	mdata_buf = pil->map_fw_mem(mdata_phys, size, map_data);
+	mdata_dev.coherent_dma_mask = DMA_BIT_MASK(sizeof(dma_addr_t) * 8);
+	mdata_dev.dma_mask = &mdata_dev.coherent_dma_mask;
+	arch_setup_dma_ops(&mdata_dev, 0, 0, NULL, false);
+
+	mdata_buf = dma_alloc_attrs(&mdata_dev, size, &mdata_dma,
+				    GFP_KERNEL, dma_attrs);
 	if (!mdata_buf) {
-		dev_err(pil->dev, "Failed to map memory for metadata.\n");
+		dev_err(pil->dev, "Failed to allocate metadata buffer.\n");
 		scm_pas_disable_bw();
 		return -ENOMEM;
 	}
 
 	memcpy(mdata_buf, metadata, size);
+	mb();
 
 	desc.args[0] = d->pas_id;
-	desc.args[1] = mdata_phys;
+	desc.args[1] = mdata_dma;
 	desc.arginfo = SCM_ARGS(2, SCM_VAL, SCM_RW);
 	ret = scm_call2(SCM_SIP_FNID(SCM_SVC_PIL, PAS_INIT_IMAGE_CMD),
 			&desc);
 	scm_ret = desc.ret[0];
 
-	pil->unmap_fw_mem(mdata_buf, size, map_data);
+	dma_free_attrs(&mdata_dev, size, mdata_buf, mdata_dma, dma_attrs);
 	scm_pas_disable_bw();
+	if (ret || scm_ret)
+		dev_err(pil->dev,
+			"PAS_INIT_IMAGE pas_id=%u ret=%d scm_ret=%d\n",
+			d->pas_id, ret, (int)scm_ret);
 	if (ret)
 		return ret;
 	return scm_ret;

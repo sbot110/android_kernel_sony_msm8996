@@ -379,6 +379,8 @@ void ipa2_active_clients_log_clear(void)
 
 static void ipa2_active_clients_log_destroy(void)
 {
+	atomic_notifier_chain_unregister(&panic_notifier_list,
+			&ipa2_active_clients_panic_blk);
 	ipa_ctx->ipa2_active_clients_logging.log_rdy = false;
 	kfree(active_clients_table_buf);
 	active_clients_table_buf = NULL;

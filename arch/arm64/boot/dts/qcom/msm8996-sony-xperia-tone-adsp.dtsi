@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Sony Xperia X Performance (dora) / MSM8996 ADSP, SMD, and FastRPC support.
+ * Uses Sony 4.4 PIL-TZ/SMD parameters adapted to Linux 4.19 DT bindings.
+ */
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+&{/reserved-memory} {
+	adsp_mem: adsp-mem-region {
+		compatible = "shared-dma-pool";
+		alloc-ranges = <0x0 0x00000000 0x0 0xffffffff>;
+		reusable;
+		alignment = <0x0 0x100000>;
+		size = <0x0 0x400000>;
+	};
+};
+
+&{/adsp-pil} {
+	compatible = "qcom,pil-tz-generic";
+
+	vdd_cx-supply = <&pm8994_s1_corner>;
+	qcom,proxy-reg-names = "vdd_cx";
+	qcom,vdd_cx-uV-uA = <7 100000>;
+
+	qcom,proxy-clock-names = "xo";
+
+	qcom,pas-id = <1>;
+	qcom,proxy-timeout-ms = <10000>;
+	qcom,smem-id = <423>;
+	qcom,sysmon-id = <1>;
+	qcom,ssctl-instance-id = <0x14>;
+	qcom,firmware-name = "adsp";
+	qcom,edge = "lpass";
+
+	interrupt-names = "qcom,wdog",
+			  "qcom,err-fatal",
+			  "qcom,err-ready",
+			  "qcom,proxy-unvote",
+			  "qcom,stop-ack";
+
+	qcom,smem-state-names = "qcom,force-stop";
+	status = "okay";
+
+	/delete-node/ smd-edge;
+};
+
+&{/soc/qcom,ion} {
+	qcom,ion-heap@22 { /* ADSP HEAP */
+		reg = <22>;
+		memory-region = <&adsp_mem>;
+		qcom,ion-heap-type = "DMA";
+	};
+};
+
+&soc {
+	smd {
+		compatible = "qcom,smd";
+
+		adsp {
+			interrupts = <GIC_SPI 156 IRQ_TYPE_EDGE_RISING>;
+			label = "lpass";
+			mboxes = <&apcs_glb 8>;
+			mbox-names = "adsp";
+			qcom,smd-edge = <1>;
+			qcom,remote-pid = <2>;
+		};
+	};
+
+	qcom,msm-adsp-loader {
+		compatible = "qcom,adsp-loader";
+		qcom,adsp-state = <0>;
+	};
+
+	qcom,msm-adsprpc-mem {
+		compatible = "qcom,msm-adsprpc-mem-region";
+		memory-region = <&adsp_mem>;
+	};
+
+	qcom,msm_fastrpc {
+		compatible = "qcom,msm-fastrpc-compute";
+		qcom,secure-domains = <0x0>;
+		qcom,fastrpc-legacy-remote-heap;
+
+		qcom,msm_fastrpc_compute_cb1 {
+			compatible = "qcom,msm-fastrpc-compute-cb";
+			label = "adsprpc-smd";
+			iommus = <&lpass_q6_smmu 8>;
+		};
+		qcom,msm_fastrpc_compute_cb2 {
+			compatible = "qcom,msm-fastrpc-compute-cb";
+			label = "adsprpc-smd";
+			iommus = <&lpass_q6_smmu 9>;
+		};
+		qcom,msm_fastrpc_compute_cb3 {
+			compatible = "qcom,msm-fastrpc-compute-cb";
+			label = "adsprpc-smd";
+			iommus = <&lpass_q6_smmu 10>;
+		};
+		qcom,msm_fastrpc_compute_cb4 {
+			compatible = "qcom,msm-fastrpc-compute-cb";
+			label = "adsprpc-smd";
+			iommus = <&lpass_q6_smmu 11>;
+		};
+		qcom,msm_fastrpc_compute_cb5 {
+			compatible = "qcom,msm-fastrpc-compute-cb";
+			label = "adsprpc-smd";
+			iommus = <&lpass_q6_smmu 12>;
+		};
+		qcom,msm_fastrpc_compute_cb6 {
+			compatible = "qcom,msm-fastrpc-compute-cb";
+			label = "adsprpc-smd";
+			iommus = <&lpass_q6_smmu 5>;
+		};
+		qcom,msm_fastrpc_compute_cb7 {
+			compatible = "qcom,msm-fastrpc-compute-cb";
+			label = "adsprpc-smd";
+			iommus = <&lpass_q6_smmu 6>;
+		};
+		qcom,msm_fastrpc_compute_cb8 {
+			compatible = "qcom,msm-fastrpc-compute-cb";
+			label = "adsprpc-smd";
+			iommus = <&lpass_q6_smmu 7>;
+		};
+	};
+};

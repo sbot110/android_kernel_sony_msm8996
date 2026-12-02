@@ -6493,7 +6493,7 @@ static struct snd_soc_dai_link msm8996_common_dai_links[] = {
 	{
 		.name = "VoLTE",
 		.stream_name = "VoLTE",
-		.cpu_dai_name = "VoLTE",
+		.cpu_dai_name = "VoiceMMode1",
 		.platform_name = "msm-pcm-voice",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6506,6 +6506,7 @@ static struct snd_soc_dai_link msm8996_common_dai_links[] = {
 		.ignore_pmdown_time = 1,
 		.codec_dai_name = "snd-soc-dummy-dai",
 		.codec_name = "snd-soc-dummy",
+		.id = MSM_FRONTEND_DAI_VOICEMMODE1,
 	},
 	{
 		.name = "MSM8996 LowLatency",
@@ -6811,7 +6812,7 @@ static struct snd_soc_dai_link msm8996_common_dai_links[] = {
 	{
 		.name = "VoWLAN",
 		.stream_name = "VoWLAN",
-		.cpu_dai_name = "VoWLAN",
+		.cpu_dai_name = "VoiceMMode1",
 		.platform_name = "msm-pcm-voice",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6823,6 +6824,7 @@ static struct snd_soc_dai_link msm8996_common_dai_links[] = {
 		.ignore_pmdown_time = 1,
 		.codec_dai_name = "snd-soc-dummy-dai",
 		.codec_name = "snd-soc-dummy",
+		.id = MSM_FRONTEND_DAI_VOICEMMODE1,
 	},
 	{
 		.name = "MSM8996 Compress4",
@@ -6924,7 +6926,7 @@ static struct snd_soc_dai_link msm8996_common_dai_links[] = {
 	{
 		.name = "Circuit-Switch Voice",
 		.stream_name = "CS-Voice",
-		.cpu_dai_name   = "CS-VOICE",
+		.cpu_dai_name   = "VoiceMMode1",
 		.platform_name  = "msm-pcm-voice",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6937,11 +6939,12 @@ static struct snd_soc_dai_link msm8996_common_dai_links[] = {
 		.ignore_suspend = 1,
 		/* this dainlink has playback support */
 		.ignore_pmdown_time = 1,
+		.id = MSM_FRONTEND_DAI_VOICEMMODE1,
 	},
 	{
 		.name = "Voice2",
 		.stream_name = "Voice2",
-		.cpu_dai_name = "Voice2",
+		.cpu_dai_name = "VoiceMMode1",
 		.platform_name = "msm-pcm-voice",
 		.dynamic = 1,
 		.dpcm_playback = 1,
@@ -6954,6 +6957,7 @@ static struct snd_soc_dai_link msm8996_common_dai_links[] = {
 		.ignore_pmdown_time = 1,
 		.codec_dai_name = "snd-soc-dummy-dai",
 		.codec_name = "snd-soc-dummy",
+		.id = MSM_FRONTEND_DAI_VOICEMMODE1,
 	},
 };
 static struct snd_soc_dai_link msm8996_tdm_fe_dai_links[] = {

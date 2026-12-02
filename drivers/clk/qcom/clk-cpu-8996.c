@@ -276,8 +276,12 @@ static int msm8996_boot_probe(struct platform_device *pdev)
 			return ret;
 	}
 	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, data);
-	if (!ret)
+	if (!ret) {
+		for (i = 0; i < count; i++)
+			dev_info(dev, "firmware clock[%zu]: %lu MHz\n", i,
+				 clk_hw_get_rate(&clks[i].hw) / 1000000);
 		dev_info(dev, "observing firmware clocks; DVFS is unavailable\n");
+	}
 	return ret;
 }
 

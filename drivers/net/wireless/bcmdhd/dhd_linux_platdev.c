@@ -476,7 +476,8 @@ static int wifi_ctrlfunc_register_drv(void)
 
 
 #ifdef CONFIG_DTS
-	wifi_plat_dev_probe_ret = platform_driver_register(&wifi_platform_dev_driver);
+	if (!dev1)
+		wifi_plat_dev_probe_ret = platform_driver_register(&wifi_platform_dev_driver);
 #endif /* CONFIG_DTS */
 
 	/* return probe function's return value if registeration succeeded */

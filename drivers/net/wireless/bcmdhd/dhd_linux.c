@@ -11580,7 +11580,7 @@ write_to_file(dhd_pub_t *dhd, uint8 *buf, int size)
 	}
 
 	/* Write buf to file */
-	fp->f_op->write(fp, buf, size, &pos);
+	kernel_write(fp, buf, size, &pos);
 
 exit:
 	/* close file before return */

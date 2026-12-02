@@ -80,8 +80,8 @@
 		},							      \
 	}
 
-#define __DEFINE_CLK_SMD_RPM_BRANCH(_platform, _name, _active, type, r_id,    \
-				    stat_id, r, key)			      \
+#define __DEFINE_CLK_SMD_RPM_BRANCH_FLAGS(_platform, _name, _active, type,   \
+					  r_id, stat_id, r, key, _flags)      \
 	static struct clk_smd_rpm _platform##_##_active;		      \
 	static unsigned long _name##_##last_active_set_vote;		      \
 	static unsigned long _name##_##last_sleep_set_vote;		      \
@@ -98,7 +98,7 @@
 		.hw.init = &(struct clk_init_data){			      \
 			.ops = &clk_smd_rpm_branch_ops,			      \
 			.name = #_name,					      \
-			.flags = CLK_ENABLE_HAND_OFF,			      \
+			.flags = (_flags),				      \
 			.parent_names = (const char *[]){ "xo_board" },	      \
 			.num_parents = 1,				      \
 		},							      \
@@ -117,11 +117,16 @@
 		.hw.init = &(struct clk_init_data){			      \
 			.ops = &clk_smd_rpm_branch_ops,			      \
 			.name = #_active,				      \
-			.flags = CLK_ENABLE_HAND_OFF,			      \
+			.flags = (_flags),				      \
 			.parent_names = (const char *[]){ "xo_board" },	      \
 			.num_parents = 1,				      \
 		},							      \
 	}
+
+#define __DEFINE_CLK_SMD_RPM_BRANCH(_platform, _name, _active, type, r_id,    \
+				    stat_id, r, key)			      \
+		__DEFINE_CLK_SMD_RPM_BRANCH_FLAGS(_platform, _name, _active,  \
+		type, r_id, stat_id, r, key, CLK_ENABLE_HAND_OFF)
 
 #define DEFINE_CLK_SMD_RPM(_platform, _name, _active, type, r_id)	      \
 		__DEFINE_CLK_SMD_RPM(_platform, _name, _active, type, r_id,   \
@@ -155,6 +160,7 @@ struct clk_smd_rpm {
 	const bool active_only;
 	bool enabled;
 	bool branch;
+	struct qcom_smd_rpm *rpm;
 	struct clk_smd_rpm *peer;
 	struct clk_hw hw;
 	unsigned long rate;
@@ -169,7 +175,7 @@ struct clk_smd_rpm_req {
 };
 
 struct rpm_cc {
-	struct qcom_rpm *rpm;
+	struct qcom_smd_rpm *rpm;
 	struct clk_onecell_data data;
 	struct clk *clks[];
 };
@@ -189,50 +195,60 @@ static int clk_smd_rpm_handoff(struct clk_hw *hw)
 	return clk_smd_rpm_prepare(hw);
 }
 
-static int clk_smd_rpm_set_rate_active(struct clk_smd_rpm *r,
-					uint32_t rate)
+static int clk_smd_rpm_set_rate_state(struct clk_smd_rpm *r, int state,
+				    unsigned long *last_vote, uint32_t rate,
+				    const char *tag)
 {
 	int ret = 0;
-	struct msm_rpm_kvp req = {
-		.key = cpu_to_le32(r->rpm_key),
-		.data = (void *)&rate,
-		.length = sizeof(rate),
-	};
 
-	if (*r->last_active_set_vote == rate)
-		return ret;
+	if (*last_vote == rate)
+		return 0;
 
-	ret = msm_rpm_send_message(QCOM_SMD_RPM_ACTIVE_STATE, r->rpm_res_type,
-			r->rpm_clk_id, &req, 1);
+	if (r->rpm) {
+		struct clk_smd_rpm_req req = {
+			.key = cpu_to_le32(r->rpm_key),
+			.nbytes = cpu_to_le32(sizeof(u32)),
+			.value = cpu_to_le32(rate),
+		};
+
+		ret = qcom_rpm_smd_write(r->rpm, state, r->rpm_res_type,
+					 r->rpm_clk_id, &req, sizeof(req));
+	} else {
+		struct msm_rpm_kvp req = {
+			.key = cpu_to_le32(r->rpm_key),
+			.data = (void *)&rate,
+			.length = sizeof(rate),
+		};
+
+		ret = msm_rpm_send_message(state, r->rpm_res_type,
+					   r->rpm_clk_id, &req, 1);
+	}
+	if (r->rpm_res_type == QCOM_SMD_RPM_CLK_BUF_A && r->rpm_clk_id == 0xb)
+		pr_info("%s: type=0x%x id=0x%x key=0x%x rate=%u active_only=%d ret=%d\n",
+			tag, r->rpm_res_type, r->rpm_clk_id,
+			r->rpm_key, rate, r->active_only, ret);
 	if (ret)
 		return ret;
 
-	*r->last_active_set_vote = rate;
+	*last_vote = rate;
 
-	return ret;
+	return 0;
+}
+
+static int clk_smd_rpm_set_rate_active(struct clk_smd_rpm *r,
+					uint32_t rate)
+{
+	return clk_smd_rpm_set_rate_state(r, QCOM_SMD_RPM_ACTIVE_STATE,
+					  r->last_active_set_vote, rate,
+					  __func__);
 }
 
 static int clk_smd_rpm_set_rate_sleep(struct clk_smd_rpm *r,
 					uint32_t rate)
 {
-	int ret = 0;
-	struct msm_rpm_kvp req = {
-		.key = cpu_to_le32(r->rpm_key),
-		.data = (void *)&rate,
-		.length = sizeof(rate),
-	};
-
-	if (*r->last_sleep_set_vote == rate)
-		return ret;
-
-	ret = msm_rpm_send_message(QCOM_SMD_RPM_SLEEP_STATE, r->rpm_res_type,
-			r->rpm_clk_id, &req, 1);
-	if (ret)
-		return ret;
-
-	*r->last_sleep_set_vote = rate;
-
-	return ret;
+	return clk_smd_rpm_set_rate_state(r, QCOM_SMD_RPM_SLEEP_STATE,
+					  r->last_sleep_set_vote, rate,
+					  __func__);
 }
 
 static void to_active_sleep(struct clk_smd_rpm *r, unsigned long rate,
@@ -399,30 +415,57 @@ static unsigned long clk_smd_rpm_recalc_rate(struct clk_hw *hw,
 	return r->rate;
 }
 
-static int clk_smd_rpm_enable_scaling(void)
+static int clk_smd_rpm_enable_scaling(struct qcom_smd_rpm *rpm)
 {
 	int ret = 0;
 	uint32_t value = cpu_to_le32(1);
-	struct msm_rpm_kvp req = {
-		.key = cpu_to_le32(QCOM_RPM_SMD_KEY_ENABLE),
-		.data = (void *)&value,
-		.length = sizeof(value),
-	};
 
-	ret = msm_rpm_send_message(QCOM_SMD_RPM_SLEEP_STATE,
-			QCOM_SMD_RPM_MISC_CLK,
-			QCOM_RPM_SCALING_ENABLE_ID, &req, 1);
-	if (ret) {
-		pr_err("RPM clock scaling (sleep set) not enabled!\n");
-		return ret;
-	}
+	if (rpm) {
+		struct clk_smd_rpm_req req = {
+			.key = cpu_to_le32(QCOM_RPM_SMD_KEY_ENABLE),
+			.nbytes = cpu_to_le32(sizeof(u32)),
+			.value = value,
+		};
 
-	ret = msm_rpm_send_message(QCOM_SMD_RPM_ACTIVE_STATE,
-			QCOM_SMD_RPM_MISC_CLK,
-			QCOM_RPM_SCALING_ENABLE_ID, &req, 1);
-	if (ret) {
-		pr_err("RPM clock scaling (active set) not enabled!\n");
-		return ret;
+		ret = qcom_rpm_smd_write(rpm, QCOM_SMD_RPM_SLEEP_STATE,
+				QCOM_SMD_RPM_MISC_CLK,
+				QCOM_RPM_SCALING_ENABLE_ID, &req, sizeof(req));
+		if (ret) {
+			pr_err("RPM clock scaling (sleep set) not enabled (%d)!\n",
+			       ret);
+			return ret;
+		}
+
+		ret = qcom_rpm_smd_write(rpm, QCOM_SMD_RPM_ACTIVE_STATE,
+				QCOM_SMD_RPM_MISC_CLK,
+				QCOM_RPM_SCALING_ENABLE_ID, &req, sizeof(req));
+		if (ret) {
+			pr_err("RPM clock scaling (active set) not enabled (%d)!\n",
+			       ret);
+			return ret;
+		}
+	} else {
+		struct msm_rpm_kvp req = {
+			.key = cpu_to_le32(QCOM_RPM_SMD_KEY_ENABLE),
+			.data = (void *)&value,
+			.length = sizeof(value),
+		};
+
+		ret = msm_rpm_send_message(QCOM_SMD_RPM_SLEEP_STATE,
+				QCOM_SMD_RPM_MISC_CLK,
+				QCOM_RPM_SCALING_ENABLE_ID, &req, 1);
+		if (ret) {
+			pr_err("RPM clock scaling (sleep set) not enabled!\n");
+			return ret;
+		}
+
+		ret = msm_rpm_send_message(QCOM_SMD_RPM_ACTIVE_STATE,
+				QCOM_SMD_RPM_MISC_CLK,
+				QCOM_RPM_SCALING_ENABLE_ID, &req, 1);
+		if (ret) {
+			pr_err("RPM clock scaling (active set) not enabled!\n");
+			return ret;
+		}
 	}
 
 	pr_debug("%s: RPM clock scaling is enabled\n", __func__);
@@ -433,14 +476,26 @@ static int clk_vote_bimc(struct clk_hw *hw, uint32_t rate)
 {
 	int ret = 0;
 	struct clk_smd_rpm *r = to_clk_smd_rpm(hw);
-	struct msm_rpm_kvp req = {
-		.key = r->rpm_key,
-		.data = (void *)&rate,
-		.length = sizeof(rate),
-	};
 
-	ret = msm_rpm_send_message(QCOM_SMD_RPM_ACTIVE_STATE,
-		r->rpm_res_type, r->rpm_clk_id, &req, 1);
+	if (r->rpm) {
+		struct clk_smd_rpm_req req = {
+			.key = cpu_to_le32(r->rpm_key),
+			.nbytes = cpu_to_le32(sizeof(u32)),
+			.value = cpu_to_le32(rate),
+		};
+
+		ret = qcom_rpm_smd_write(r->rpm, QCOM_SMD_RPM_ACTIVE_STATE,
+			r->rpm_res_type, r->rpm_clk_id, &req, sizeof(req));
+	} else {
+		struct msm_rpm_kvp req = {
+			.key = r->rpm_key,
+			.data = (void *)&rate,
+			.length = sizeof(rate),
+		};
+
+		ret = msm_rpm_send_message(QCOM_SMD_RPM_ACTIVE_STATE,
+			r->rpm_res_type, r->rpm_clk_id, &req, 1);
+	}
 	if (ret < 0) {
 		if (ret != -EPROBE_DEFER)
 			WARN(1, "BIMC vote not sent!\n");
@@ -1205,6 +1260,18 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 	size_t num_clks, i;
 	struct clk_hw **hw_clks;
 	const struct rpm_smd_clk_desc *desc;
+	struct qcom_smd_rpm *rpm = NULL;
+
+	if (of_find_property(pdev->dev.of_node, "qcom,rpm", NULL)) {
+		rpm = qcom_smd_rpm_get(&pdev->dev);
+		if (IS_ERR(rpm))
+			return PTR_ERR(rpm);
+	} else if (pdev->dev.parent) {
+		rpm = dev_get_drvdata(pdev->dev.parent);
+	}
+
+	if (IS_ENABLED(CONFIG_QCOM_SMD_RPM) && !rpm)
+		return -EPROBE_DEFER;
 
 	is_bengal = of_device_is_compatible(pdev->dev.of_node,
 						"qcom,rpmcc-bengal");
@@ -1212,6 +1279,7 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 	is_scuba = of_device_is_compatible(pdev->dev.of_node,
 						"qcom,rpmcc-scuba");
 	if (is_bengal || is_scuba) {
+		bengal_bimc_clk.rpm = rpm;
 		ret = clk_vote_bimc(&bengal_bimc_clk.hw, INT_MAX);
 		if (ret < 0)
 			return ret;
@@ -1227,12 +1295,14 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 						"qcom,rpmcc-sdm439");
 
 	if (is_sdm660) {
+		sdm660_bimc_clk.rpm = rpm;
 		ret = clk_vote_bimc(&sdm660_bimc_clk.hw, INT_MAX);
 		if (ret < 0)
 			return ret;
 	}
 
 	if (is_qm215 || is_sdm439) {
+		sdm429w_bimc_clk.rpm = rpm;
 		ret = clk_vote_bimc(&sdm429w_bimc_clk.hw, INT_MAX);
 		if (ret < 0)
 			return ret;
@@ -1250,6 +1320,7 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 	if (!rcc)
 		return -ENOMEM;
 
+	rcc->rpm = rpm;
 	clks = rcc->clks;
 	data = &rcc->data;
 	data->clks = clks;
@@ -1261,6 +1332,8 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 	}
 
 	for (i = 0; i <= desc->num_rpm_clks; i++) {
+		struct clk_smd_rpm *r;
+
 		if (!hw_clks[i]) {
 			clks[i] = ERR_PTR(-ENOENT);
 			continue;
@@ -1269,6 +1342,17 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		ret = clk_smd_rpm_handoff(hw_clks[i]);
 		if (ret)
 			goto err;
+
+		r = to_clk_smd_rpm(hw_clks[i]);
+		if (r->rpm_res_type == QCOM_SMD_RPM_CLK_BUF_A &&
+		    r->rpm_clk_id == 0xb) {
+			r->rpm = rpm;
+			if (r->peer)
+				r->peer->rpm = rpm;
+			r->enabled = false;
+			*r->last_active_set_vote = 0;
+			*r->last_sleep_set_vote = 0;
+		}
 	}
 
 	for (i = (desc->num_rpm_clks + 1); i < num_clks; i++) {
@@ -1282,7 +1366,7 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 			goto err;
 	}
 
-	ret = clk_smd_rpm_enable_scaling();
+	ret = clk_smd_rpm_enable_scaling(NULL);
 	if (ret)
 		goto err;
 

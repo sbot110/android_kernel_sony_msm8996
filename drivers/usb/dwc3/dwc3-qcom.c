@@ -57,6 +57,7 @@ struct dwc3_qcom {
 	struct notifier_block	host_nb;
 
 	enum usb_dr_mode	mode;
+	bool			ignore_pipe_clk;
 	bool			is_suspended;
 	bool			pm_suspended;
 };
@@ -230,6 +231,8 @@ static void dwc3_qcom_enable_interrupts(struct dwc3_qcom *qcom)
 	dwc3_qcom_enable_wakeup_irq(qcom->ss_phy_irq);
 }
 
+static void dwc3_qcom_select_utmi_clk(struct dwc3_qcom *qcom);
+
 static int dwc3_qcom_suspend(struct dwc3_qcom *qcom)
 {
 	u32 val;
@@ -276,6 +279,16 @@ static int dwc3_qcom_resume(struct dwc3_qcom *qcom)
 	/* Clear existing events from PHY related to L2 in/out */
 	dwc3_qcom_setbits(qcom->qscratch_base, PWR_EVNT_IRQ_STAT_REG,
 			  PWR_EVNT_LPM_IN_L2_MASK | PWR_EVNT_LPM_OUT_L2_MASK);
+
+	/*
+	 * Re-apply QSCRATCH UTMI clock select and fixed-peripheral VBUS
+	 * override in case USB30_GDSC collapsed during suspend.
+	 */
+	if (qcom->ignore_pipe_clk)
+		dwc3_qcom_select_utmi_clk(qcom);
+
+	if (qcom->mode != USB_DR_MODE_HOST && !qcom->edev)
+		dwc3_qcom_vbus_override_enable(qcom, true);
 
 	qcom->is_suspended = false;
 
@@ -434,7 +447,6 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	struct dwc3_qcom	*qcom;
 	struct resource		*res;
 	int			ret, i;
-	bool			ignore_pipe_clk;
 
 	if (of_machine_is_compatible("sony,dora-row") ||
 	    of_machine_is_compatible("somc,dora-row"))
@@ -498,9 +510,9 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	 * Disable pipe_clk requirement if specified. Used when dwc3
 	 * operates without SSPHY and only HS/FS/LS modes are supported.
 	 */
-	ignore_pipe_clk = device_property_read_bool(dev,
+	qcom->ignore_pipe_clk = device_property_read_bool(dev,
 				"qcom,select-utmi-as-pipe-clk");
-	if (ignore_pipe_clk)
+	if (qcom->ignore_pipe_clk)
 		dwc3_qcom_select_utmi_clk(qcom);
 
 	ret = of_platform_populate(np, NULL, NULL, dev);
@@ -526,6 +538,13 @@ static int dwc3_qcom_probe(struct platform_device *pdev)
 	ret = dwc3_qcom_register_extcon(qcom);
 	if (ret)
 		goto depopulate;
+
+	/*
+	 * Without an extcon VBUS/ID detector, fixed-peripheral mode has no
+	 * cable wakeup source if the core runtime-suspends across UDC switches.
+	 */
+	if (qcom->mode == USB_DR_MODE_PERIPHERAL && !qcom->edev)
+		pm_runtime_forbid(&qcom->dwc3->dev);
 
 	device_init_wakeup(&pdev->dev, 1);
 	qcom->is_suspended = false;
@@ -553,6 +572,9 @@ static int dwc3_qcom_remove(struct platform_device *pdev)
 	struct dwc3_qcom *qcom = platform_get_drvdata(pdev);
 	struct device *dev = &pdev->dev;
 	int i;
+
+	if (qcom->mode == USB_DR_MODE_PERIPHERAL && !qcom->edev)
+		pm_runtime_allow(&qcom->dwc3->dev);
 
 	of_platform_depopulate(dev);
 

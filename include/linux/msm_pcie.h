@@ -206,6 +206,7 @@ int msm_pcie_enumerate(u32 rc_idx);
  * Return: 0 on success, negative value on error
  */
 int msm_pcie_recover_config(struct pci_dev *dev);
+void msm_pcie_dump_irq_regs(struct pci_dev *dev);
 
 /**
  * msm_pcie_shadow_control - control the shadowing of PCIe config space.
@@ -292,6 +293,10 @@ static inline int msm_pcie_deregister_event(struct msm_pcie_register_event *reg)
 static inline int msm_pcie_recover_config(struct pci_dev *dev)
 {
 	return -ENODEV;
+}
+
+static inline void msm_pcie_dump_irq_regs(struct pci_dev *dev)
+{
 }
 
 static inline int msm_pcie_enumerate(u32 rc_idx)

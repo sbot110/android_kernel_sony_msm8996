@@ -755,6 +755,9 @@ int kgsl_mmu_probe(struct kgsl_device *device)
 
 			return 0;
 		}
+
+		if (ret != -ENODEV)
+			return ret;
 	}
 
 	dev_err(device->dev, "mmu: couldn't detect any known MMU types\n");

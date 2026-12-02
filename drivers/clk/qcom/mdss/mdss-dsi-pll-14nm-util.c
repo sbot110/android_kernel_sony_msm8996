@@ -114,6 +114,7 @@ int post_n1_div_set_div(void *context, unsigned int reg, unsigned int div)
 int post_n1_div_get_div(void *context, unsigned int reg, unsigned int *div)
 {
 	int rc;
+	bool uninit;
 	struct mdss_pll_resources *pll = context;
 	struct dsi_pll_db *pdb;
 	struct dsi_pll_output *pout;
@@ -121,8 +122,10 @@ int post_n1_div_get_div(void *context, unsigned int reg, unsigned int *div)
 	pdb = (struct dsi_pll_db *)pll->priv;
 	pout = &pdb->out;
 
-	if (is_gdsc_disabled(pll))
+	if (is_gdsc_disabled(pll)) {
+		*div = (pout->pll_n1div > 1) ? (pout->pll_n1div - 1) : 1;
 		return 0;
+	}
 
 	rc = mdss_pll_resource_enable(pll, true);
 	if (rc) {
@@ -136,6 +139,7 @@ int post_n1_div_get_div(void *context, unsigned int reg, unsigned int *div)
 	 * fot the time being, assume postdiv = 1
 	 */
 
+	uninit = !pout->pll_n1div;
 	*div = MDSS_PLL_REG_R(pll->pll_base, DSIPHY_CMN_CLK_CFG0);
 	*div &= 0xF;
 
@@ -146,7 +150,9 @@ int post_n1_div_get_div(void *context, unsigned int reg, unsigned int *div)
 	pout->pll_n1div = *div;
 
 	/* common clock framework will add one to the divider value sent */
-	if (*div == 0)
+	if (uninit && *div <= 1)
+		*div = 1; /* default post-reset n1div=2 before set_div runs */
+	else if (*div == 0)
 		*div = 1; /* value of zero means div is 2 as per SWI */
 	else
 		*div -= 1;
@@ -233,16 +239,19 @@ int shadow_n2_div_set_div(void *context, unsigned int reg, unsigned int div)
 int n2_div_get_div(void *context, unsigned int reg, unsigned int *div)
 {
 	int rc;
+	bool uninit;
 	u32 n2div;
 	struct mdss_pll_resources *pll = context;
 	struct dsi_pll_db *pdb;
 	struct dsi_pll_output *pout;
 
-	if (is_gdsc_disabled(pll))
-		return 0;
-
 	pdb = (struct dsi_pll_db *)pll->priv;
 	pout = &pdb->out;
+
+	if (is_gdsc_disabled(pll)) {
+		*div = (pout->pll_n2div > 1) ? (pout->pll_n2div - 1) : 2;
+		return 0;
+	}
 
 	rc = mdss_pll_resource_enable(pll, true);
 	if (rc) {
@@ -251,6 +260,7 @@ int n2_div_get_div(void *context, unsigned int reg, unsigned int *div)
 		return rc;
 	}
 
+	uninit = !pout->pll_n2div;
 	n2div = MDSS_PLL_REG_R(pll->pll_base, DSIPHY_CMN_CLK_CFG0);
 	n2div >>= 4;
 	n2div &= 0x0f;
@@ -264,7 +274,9 @@ int n2_div_get_div(void *context, unsigned int reg, unsigned int *div)
 	*div = n2div;
 
 	/* common clock framework will add one to the divider value sent */
-	if (*div == 0)
+	if (uninit && n2div <= 1)
+		*div = 2; /* default 24bpp n2div=3 before set_div runs */
+	else if (*div == 0)
 		*div = 1; /* value of zero means div is 2 as per SWI */
 	else
 		*div -= 1;
@@ -702,6 +714,10 @@ static void pll_db_commit_14nm(struct mdss_pll_resources *pll,
 	udelay(10);
 
 	MDSS_PLL_REG_W(pll_base, DSIPHY_CMN_CTRL_1, 0);
+	wmb();	/* make sure register committed */
+
+	MDSS_PLL_REG_W(pll_base, DSIPHY_PLL_PLL_VCO_TUNE, 0);
+	MDSS_PLL_REG_W(pll_base, DSIPHY_PLL_KVCO_CODE, 0);
 	wmb();	/* make sure register committed */
 
 	data = pdb->in.dsiclk_sel; /* set dsiclk_sel = 1  */

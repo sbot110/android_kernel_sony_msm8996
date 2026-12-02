@@ -1081,6 +1081,14 @@ static int mdss_dsi_panel_off(struct mdss_panel_data *pdata)
 {
 	struct mdss_dsi_ctrl_pdata *ctrl = NULL;
 	struct mdss_panel_info *pinfo;
+#ifdef CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL
+	struct incell_ctrl *incell = incell_get_info();
+
+	if (incell) {
+		mdss_dsi_panel_driver_power_off_ctrl(incell);
+		mdss_dsi_panel_driver_state_change_off(incell);
+	}
+#endif /* CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL */
 
 	if (pdata == NULL) {
 		pr_err("%s: Invalid input data\n", __func__);
@@ -1120,14 +1128,6 @@ static int mdss_dsi_panel_low_power_config(struct mdss_panel_data *pdata,
 {
 	struct mdss_dsi_ctrl_pdata *ctrl = NULL;
 	struct mdss_panel_info *pinfo;
-#ifdef CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL
-	struct incell_ctrl *incell = incell_get_info();
-
-	if (incell) {
-		mdss_dsi_panel_driver_power_off_ctrl(incell);
-		mdss_dsi_panel_driver_state_change_off(incell);
-	}
-#endif /* CONFIG_FB_MSM_MDSS_SPECIFIC_PANEL */
 
 	if (pdata == NULL) {
 		pr_err("%s: Invalid input data\n", __func__);

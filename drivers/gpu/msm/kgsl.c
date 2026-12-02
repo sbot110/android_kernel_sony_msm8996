@@ -1244,12 +1244,18 @@ err:
 	return result;
 }
 
+static int kgsl_gpu_gate;
+module_param_named(gpu_gate, kgsl_gpu_gate, int, 0644);
+
 static int kgsl_open(struct inode *inodep, struct file *filep)
 {
 	int result;
 	struct kgsl_device_private *dev_priv;
 	struct kgsl_device *device;
 	unsigned int minor = iminor(inodep);
+
+	if (kgsl_gpu_gate)
+		return -ENODEV;
 
 	device = kgsl_get_minor(minor);
 	if (device == NULL) {

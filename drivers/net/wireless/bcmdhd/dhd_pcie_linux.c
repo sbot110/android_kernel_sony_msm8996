@@ -1237,6 +1237,16 @@ dhdpcie_bus_request_irq(struct dhd_bus *bus)
 			DHD_ERROR(("%s: request_irq() failed, ret=%d\n",
 				__FUNCTION__, ret));
 			return ret;
+		} else {
+			u16 cmd = 0;
+			u8 line = 0, pin = 0;
+
+			pci_read_config_word(bus->dev, PCI_COMMAND, &cmd);
+			pci_read_config_byte(bus->dev, PCI_INTERRUPT_LINE, &line);
+			pci_read_config_byte(bus->dev, PCI_INTERRUPT_PIN, &pin);
+			DHD_ERROR(("%s: irq=%d reg=%d cmd=0x%x line=%u pin=%u\n",
+				__FUNCTION__, bus->dev->irq,
+				bus->irq_registered, cmd, line, pin));
 		}
 	}
 

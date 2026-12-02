@@ -48,8 +48,6 @@
 			interrupt-parent = <&msmgpio>;
 			interrupts = <125 0x2>;
 			synaptics,irq_gpio = <&msmgpio 125 0x00>;
-			pinctrl-names = "default";
-			pinctrl-0 = <&touch_int_n>;
 			post_probe_start = <1>;
 			synaptics,firmware_name = "touch_module_id_0x%02x.img";
 			flash_on_post_probe = <0>;

@@ -4651,26 +4651,28 @@ static int msm_pcie_enable(struct msm_pcie_dev_t *dev)
 				0, BIT(4));
 
 	/* enable selected IRQ */
-	msm_pcie_write_reg(dev->parf, PCIE20_PARF_INT_ALL_MASK, 0);
+	if (dev->irq[MSM_PCIE_INT_GLOBAL_INT].num) {
+		msm_pcie_write_reg(dev->parf, PCIE20_PARF_INT_ALL_MASK, 0);
 
-	msm_pcie_write_mask(dev->parf + PCIE20_PARF_INT_ALL_MASK, 0,
-				BIT(MSM_PCIE_INT_EVT_LINK_DOWN) |
-				BIT(MSM_PCIE_INT_EVT_L1SUB_TIMEOUT) |
-				BIT(MSM_PCIE_INT_EVT_AER_LEGACY) |
-				BIT(MSM_PCIE_INT_EVT_AER_ERR) |
-				BIT(MSM_PCIE_INT_EVT_BRIDGE_FLUSH_N) |
-				BIT(MSM_PCIE_INT_EVT_MSI_0) |
-				BIT(MSM_PCIE_INT_EVT_MSI_1) |
-				BIT(MSM_PCIE_INT_EVT_MSI_2) |
-				BIT(MSM_PCIE_INT_EVT_MSI_3) |
-				BIT(MSM_PCIE_INT_EVT_MSI_4) |
-				BIT(MSM_PCIE_INT_EVT_MSI_5) |
-				BIT(MSM_PCIE_INT_EVT_MSI_6) |
-				BIT(MSM_PCIE_INT_EVT_MSI_7));
+		msm_pcie_write_mask(dev->parf + PCIE20_PARF_INT_ALL_MASK, 0,
+					BIT(MSM_PCIE_INT_EVT_LINK_DOWN) |
+					BIT(MSM_PCIE_INT_EVT_L1SUB_TIMEOUT) |
+					BIT(MSM_PCIE_INT_EVT_AER_LEGACY) |
+					BIT(MSM_PCIE_INT_EVT_AER_ERR) |
+					BIT(MSM_PCIE_INT_EVT_BRIDGE_FLUSH_N) |
+					BIT(MSM_PCIE_INT_EVT_MSI_0) |
+					BIT(MSM_PCIE_INT_EVT_MSI_1) |
+					BIT(MSM_PCIE_INT_EVT_MSI_2) |
+					BIT(MSM_PCIE_INT_EVT_MSI_3) |
+					BIT(MSM_PCIE_INT_EVT_MSI_4) |
+					BIT(MSM_PCIE_INT_EVT_MSI_5) |
+					BIT(MSM_PCIE_INT_EVT_MSI_6) |
+					BIT(MSM_PCIE_INT_EVT_MSI_7));
 
-	PCIE_INFO(dev, "PCIe: RC%d: PCIE20_PARF_INT_ALL_MASK: 0x%x\n",
-		dev->rc_idx,
-		readl_relaxed(dev->parf + PCIE20_PARF_INT_ALL_MASK));
+		PCIE_INFO(dev, "PCIe: RC%d: PCIE20_PARF_INT_ALL_MASK: 0x%x\n",
+			dev->rc_idx,
+			readl_relaxed(dev->parf + PCIE20_PARF_INT_ALL_MASK));
+	}
 
 	msm_pcie_write_reg(dev->parf,
 		dev->msm8996 ? 0x16c : PCIE20_PARF_SLV_ADDR_SPACE_SIZE,
@@ -8258,3 +8260,67 @@ int msm_pcie_shadow_control(struct pci_dev *dev, bool enable)
 	return ret;
 }
 EXPORT_SYMBOL(msm_pcie_shadow_control);
+
+void msm_pcie_dump_irq_regs(struct pci_dev *dev)
+{
+	struct msm_pcie_dev_t *pcie_dev;
+	u32 int_stat = 0, int_mask = 0, int2_stat = 0, sys_ctrl = 0;
+	u32 parf_st = 0, pm_st = 0, core_err = 0;
+	u32 elbi_stts = 0, cmd_stat = 0, br_ctrl = 0;
+	u32 aer_uc = 0, aer_c = 0, aer_root = 0, aer_src = 0;
+	u32 dev_cs = 0, lnk_cs = 0, mem_bl = 0;
+	u32 dbi_base = 0, slv_sz = 0, wr_halt = 0, q2a = 0;
+	u32 sid_off = 0, bdf_cfg = 0, dm_bar0 = 0, dm_bus = 0;
+
+	if (!dev || !dev->bus) {
+		pr_err("PCIe: dump_irq_regs invalid dev\n");
+		return;
+	}
+	pcie_dev = PCIE_BUS_PRIV_DATA(dev->bus);
+	if (!pcie_dev) {
+		pr_err("PCIe: dump_irq_regs NULL pcie_dev\n");
+		return;
+	}
+
+	if (pcie_dev->parf) {
+		int_stat = readl_relaxed(pcie_dev->parf + PCIE20_PARF_INT_ALL_STATUS);
+		int_mask = readl_relaxed(pcie_dev->parf + PCIE20_PARF_INT_ALL_MASK);
+		int2_stat = readl_relaxed(pcie_dev->parf + PCIE20_PARF_INT_ALL_2_STATUS);
+		sys_ctrl = readl_relaxed(pcie_dev->parf + PCIE20_PARF_SYS_CTRL);
+		parf_st = readl_relaxed(pcie_dev->parf + PCIE20_PARF_STATUS);
+		pm_st = readl_relaxed(pcie_dev->parf + PCIE20_PARF_PM_STTS);
+		core_err = readl_relaxed(pcie_dev->parf + PCIE20_PARF_CORE_ERRORS);
+		dbi_base = readl_relaxed(pcie_dev->parf + 0x168);
+		slv_sz = readl_relaxed(pcie_dev->parf + 0x16c);
+		wr_halt = readl_relaxed(pcie_dev->parf + PCIE20_PARF_AXI_MSTR_WR_ADDR_HALT);
+		q2a = readl_relaxed(pcie_dev->parf + 0x1ac);
+		sid_off = readl_relaxed(pcie_dev->parf + 0x234);
+		bdf_cfg = readl_relaxed(pcie_dev->parf + 0x24c);
+	}
+	if (pcie_dev->elbi)
+		elbi_stts = readl_relaxed(pcie_dev->elbi + PCIE20_ELBI_SYS_STTS);
+	if (pcie_dev->dm_core) {
+		cmd_stat = readl_relaxed(pcie_dev->dm_core + PCIE20_COMMAND_STATUS);
+		dm_bar0 = readl_relaxed(pcie_dev->dm_core + PCI_BASE_ADDRESS_0);
+		dm_bus = readl_relaxed(pcie_dev->dm_core + PCI_PRIMARY_BUS);
+		br_ctrl = readl_relaxed(pcie_dev->dm_core + PCIE20_BRIDGE_CTRL);
+		mem_bl = readl_relaxed(pcie_dev->dm_core + PCI_MEMORY_BASE);
+		dev_cs = readl_relaxed(pcie_dev->dm_core + PCIE20_CAP_DEVCTRLSTATUS);
+		lnk_cs = readl_relaxed(pcie_dev->dm_core + PCIE20_CAP_LINKCTRLSTATUS);
+		aer_uc = readl_relaxed(pcie_dev->dm_core + PCIE20_AER_UNCORR_ERR_STATUS_REG);
+		aer_c = readl_relaxed(pcie_dev->dm_core + PCIE20_AER_CORR_ERR_STATUS_REG);
+		aer_root = readl_relaxed(pcie_dev->dm_core + PCIE20_AER_ROOT_ERR_STATUS_REG);
+		aer_src = readl_relaxed(pcie_dev->dm_core + PCIE20_AER_ERR_SRC_ID_REG);
+	}
+
+	pr_err("PCIe RC%d irq_regs: PARF_INT_ST=0x%x PARF_INT_MASK=0x%x PARF_INT2_ST=0x%x PARF_SYS_CTRL=0x%x PARF_ST=0x%x PM_ST=0x%x CORE_ERR=0x%x ELBI_STTS=0x%x\n",
+		pcie_dev->rc_idx, int_stat, int_mask, int2_stat,
+		sys_ctrl, parf_st, pm_st, core_err, elbi_stts);
+	pr_err("PCIe RC%d aer_regs: DM_CMD_ST=0x%x DM_BR_CTRL=0x%x MEM_BL=0x%x DEV_CS=0x%x LNK_CS=0x%x AER_UC=0x%x AER_C=0x%x AER_ROOT=0x%x AER_SRC=0x%x\n",
+		pcie_dev->rc_idx, cmd_stat, br_ctrl, mem_bl, dev_cs, lnk_cs,
+		aer_uc, aer_c, aer_root, aer_src);
+	pr_err("PCIe RC%d map_regs: DBI_BASE=0x%x SLV_SZ=0x%x WR_HALT=0x%x Q2A=0x%x SID_OFF=0x%x BDF_CFG=0x%x DM_BAR0=0x%x DM_BUS=0x%x\n",
+		pcie_dev->rc_idx, dbi_base, slv_sz, wr_halt, q2a,
+		sid_off, bdf_cfg, dm_bar0, dm_bus);
+}
+EXPORT_SYMBOL(msm_pcie_dump_irq_regs);

@@ -136,10 +136,25 @@ def main():
                      if actual.get(key) != wanted.get(key))
         if bad:
             raise ValueError("power data differs: " + ", ".join(bad))
-        if any(b"qcom,qpnp-smbcharger" in
-               node["props"].get("compatible", b"").split(b"\0")
-               for node in nodes.values()):
-            raise ValueError("charger enabled without completed DPDM provider")
+        phandle_map = {
+            struct.unpack(">I", n["props"]["phandle"])[0]: n
+            for n in nodes.values() if "phandle" in n["props"]
+        }
+        for node in nodes.values():
+            comp = node["props"].get("compatible", b"").split(b"\0")
+            if b"qcom,qpnp-smbcharger" not in comp:
+                continue
+            status = node["props"].get("status", b"okay\0")
+            if status != b"okay\0":
+                continue
+            dpdm = node["props"].get("dpdm-supply")
+            if not dpdm or len(dpdm) != 4:
+                raise ValueError("charger enabled without dpdm-supply")
+            phy = phandle_map.get(struct.unpack(">I", dpdm)[0])
+            if not phy or b"sony,dora-qusb2-phy" not in phy["props"].get("compatible", b"").split(b"\0"):
+                raise ValueError("charger dpdm-supply must point to sony,dora-qusb2-phy")
+            if "#regulator-cells" not in phy["props"] or "qcom,enable-dpdm-pulsing" not in phy["props"]:
+                raise ValueError("QUSB2 DPDM regulator/pulsing properties incomplete")
         profile = nodes["/qcom,battery-data/qcom,tone-dora-send"]["props"]["qcom,fg-profile-data"]
         if len(profile) != 128 or hashlib.sha256(profile).hexdigest() != expected["profile_sha256"]:
             raise ValueError("Dora battery profile mismatch")

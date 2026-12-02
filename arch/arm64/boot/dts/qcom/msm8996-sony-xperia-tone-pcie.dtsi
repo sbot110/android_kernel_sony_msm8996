@@ -72,4 +72,5 @@
 		<GIC_SPI 254 IRQ_TYPE_EDGE_RISING>;
 	interrupt-names = "int_a", "int_b", "int_c", "int_d",
 		"int_pls_link_down";
+	qcom,no-l0s-supported;
 };

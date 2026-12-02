@@ -1353,6 +1353,7 @@ int pil_boot(struct pil_desc *desc)
 				goto err_deinit_image;
 		}
 	}
+	mb();
 
 	if (desc->subsys_vmid > 0) {
 		pil_log("before_reclaim_mem", desc);

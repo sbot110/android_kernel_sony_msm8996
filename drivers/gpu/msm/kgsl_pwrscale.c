@@ -1028,8 +1028,25 @@ int kgsl_pwrscale_init(struct device *dev, const char *governor)
 	} else
 		data->bus.num = 0;
 
-	devfreq = devfreq_add_device(dev, &pwrscale->gpu_profile.profile,
-			governor, pwrscale->gpu_profile.private_data);
+	{
+#if IS_ENABLED(CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND)
+		static struct devfreq_simple_ondemand_data
+				adreno_ondemand_data = {
+			.upthreshold = 45,
+			.downdifferential = 10,
+		};
+#endif
+		void *gov_data = NULL;
+
+		if (!strcmp(governor, "msm-adreno-tz"))
+			gov_data = pwrscale->gpu_profile.private_data;
+#if IS_ENABLED(CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND)
+		else if (!strcmp(governor, "simple_ondemand"))
+			gov_data = &adreno_ondemand_data;
+#endif
+		devfreq = devfreq_add_device(dev, &pwrscale->gpu_profile.profile,
+				governor, gov_data);
+	}
 	if (IS_ERR(devfreq)) {
 		device->pwrscale.enabled = false;
 		return PTR_ERR(devfreq);

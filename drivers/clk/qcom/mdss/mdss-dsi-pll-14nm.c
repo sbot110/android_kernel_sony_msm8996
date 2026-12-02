@@ -26,7 +26,7 @@ static struct dsi_pll_db pll_db[DSI_PLL_NUM];
 		.name = (_name), \
 		.parent_names = (const char *[]) { (_parent) }, \
 		.num_parents = 1, \
-		.flags = CLK_SET_RATE_PARENT, \
+		.flags = CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE, \
 		.ops = &clk_fixed_factor_ops, \
 	}, \
 }
@@ -129,7 +129,7 @@ static struct dsi_pll_vco_clk dsi0pll_vco_clk = {
 			.name = "dsi0pll_vco_clk_14nm",
 			.parent_names = dsi_vco_clk_parent_names,
 			.num_parents = 1,
-			.flags = CLK_GET_RATE_NOCACHE,
+			.flags = CLK_GET_RATE_NOCACHE | CLK_DONT_HOLD_STATE,
 			.ops = &clk_ops_dsi_vco,
 		},
 };
@@ -157,7 +157,7 @@ static struct dsi_pll_vco_clk dsi1pll_vco_clk = {
 			.name = "dsi1pll_vco_clk_14nm",
 			.parent_names = dsi_vco_clk_parent_names,
 			.num_parents = 1,
-			.flags = CLK_GET_RATE_NOCACHE,
+			.flags = CLK_GET_RATE_NOCACHE | CLK_DONT_HOLD_STATE,
 			.ops = &clk_ops_dsi_vco,
 		},
 };
@@ -188,7 +188,8 @@ static struct clk_regmap_div dsi0pll_post_n1_div_clk = {
 			.parent_names =
 				(const char *[]){ "dsi0pll_vco_clk_14nm" },
 			.num_parents = 1,
-			.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT),
+			.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT |
+				  CLK_DONT_HOLD_STATE),
 			.ops = &clk_regmap_div_ops,
 		},
 	},
@@ -222,7 +223,8 @@ static struct clk_regmap_div dsi1pll_post_n1_div_clk = {
 			.parent_names =
 				(const char *[]){ "dsi1pll_vco_clk_14nm" },
 			.num_parents = 1,
-			.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT),
+			.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT |
+				  CLK_DONT_HOLD_STATE),
 			.ops = &clk_regmap_div_ops,
 		},
 	},
@@ -256,7 +258,7 @@ static struct clk_regmap_div dsi0pll_n2_div_clk = {
 			.parent_names =
 				(const char *[]){ "dsi0pll_post_n1_div_clk" },
 			.num_parents = 1,
-			.flags = CLK_GET_RATE_NOCACHE,
+			.flags = (CLK_GET_RATE_NOCACHE | CLK_DONT_HOLD_STATE),
 			.ops = &clk_regmap_div_ops,
 		},
 	},
@@ -290,7 +292,7 @@ static struct clk_regmap_div dsi1pll_n2_div_clk = {
 			.parent_names =
 				(const char *[]){ "dsi1pll_post_n1_div_clk" },
 			.num_parents = 1,
-			.flags = CLK_GET_RATE_NOCACHE,
+			.flags = (CLK_GET_RATE_NOCACHE | CLK_DONT_HOLD_STATE),
 			.ops = &clk_regmap_div_ops,
 		},
 	},
@@ -321,7 +323,8 @@ static struct clk_fixed_factor dsi0pll_pixel_clk_src = {
 		.name = "dsi0pll_pixel_clk_src",
 		.parent_names = (const char *[]){ "dsi0pll_n2_div_clk" },
 		.num_parents = 1,
-		.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT),
+		.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT |
+			  CLK_DONT_HOLD_STATE),
 		.ops = &clk_fixed_factor_ops,
 	},
 };
@@ -347,7 +350,8 @@ static struct clk_fixed_factor dsi1pll_pixel_clk_src = {
 		.name = "dsi1pll_pixel_clk_src",
 		.parent_names = (const char *[]){ "dsi1pll_n2_div_clk" },
 		.num_parents = 1,
-		.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT),
+		.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT |
+			  CLK_DONT_HOLD_STATE),
 		.ops = &clk_fixed_factor_ops,
 	},
 };
@@ -378,7 +382,8 @@ static struct clk_regmap_mux dsi0pll_pixel_clk_mux = {
 					"dsi0pll_shadow_pixel_clk_src"},
 			.num_parents = 2,
 			.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT |
-					CLK_SET_RATE_NO_REPARENT),
+					CLK_SET_RATE_NO_REPARENT |
+					CLK_DONT_HOLD_STATE),
 			.ops = &clk_regmap_mux_closest_ops,
 		},
 	},
@@ -397,7 +402,8 @@ static struct clk_regmap_mux dsi1pll_pixel_clk_mux = {
 					"dsi1pll_shadow_pixel_clk_src"},
 			.num_parents = 2,
 			.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT |
-					CLK_SET_RATE_NO_REPARENT),
+					CLK_SET_RATE_NO_REPARENT |
+					CLK_DONT_HOLD_STATE),
 			.ops = &clk_regmap_mux_closest_ops,
 		},
 	},
@@ -411,7 +417,7 @@ static struct clk_fixed_factor dsi0pll_byte_clk_src = {
 		.name = "dsi0pll_byte_clk_src",
 		.parent_names = (const char *[]){ "dsi0pll_post_n1_div_clk" },
 		.num_parents = 1,
-		.flags = (CLK_SET_RATE_PARENT),
+		.flags = (CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE),
 		.ops = &clk_fixed_factor_ops,
 	},
 };
@@ -438,7 +444,7 @@ static struct clk_fixed_factor dsi1pll_byte_clk_src = {
 		.name = "dsi1pll_byte_clk_src",
 		.parent_names = (const char *[]){ "dsi1pll_post_n1_div_clk" },
 		.num_parents = 1,
-		.flags = (CLK_SET_RATE_PARENT),
+		.flags = (CLK_SET_RATE_PARENT | CLK_DONT_HOLD_STATE),
 		.ops = &clk_fixed_factor_ops,
 	},
 };
@@ -471,7 +477,8 @@ static struct clk_regmap_mux dsi0pll_byte_clk_mux = {
 			.num_parents = 2,
 			.ops = &clk_regmap_mux_closest_ops,
 			.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT |
-					CLK_SET_RATE_NO_REPARENT),
+					CLK_SET_RATE_NO_REPARENT |
+					CLK_DONT_HOLD_STATE),
 		},
 	},
 };
@@ -490,7 +497,8 @@ static struct clk_regmap_mux dsi1pll_byte_clk_mux = {
 			.num_parents = 2,
 			.ops = &clk_regmap_mux_closest_ops,
 			.flags = (CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT |
-					CLK_SET_RATE_NO_REPARENT),
+					CLK_SET_RATE_NO_REPARENT |
+					CLK_DONT_HOLD_STATE),
 		},
 	},
 };

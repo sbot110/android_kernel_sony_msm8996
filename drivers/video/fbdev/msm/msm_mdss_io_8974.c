@@ -44,6 +44,7 @@
 #define CLKLANE_SIZE_8996			0x80
 
 #define DSIPHY_CMN_PLL_CNTRL			0x0048
+#define DSIPHY_CMN_CLK_CFG0			0x0010
 #define DSIPHY_CMN_GLBL_TEST_CTRL		0x0018
 #define DSIPHY_CMN_CTRL_0			0x001c
 #define DSIPHY_CMN_CTRL_1			0x0020
@@ -1162,6 +1163,8 @@ static void mdss_dsi_8996_phy_config(struct mdss_dsi_ctrl_pdata *ctrl)
 
 	/* clk_en */
 	MIPI_OUTP((ctrl->phy_io.base) + DSIPHY_CMN_GLBL_TEST_CTRL, 0x1);
+	if ((MIPI_INP((ctrl->phy_io.base) + DSIPHY_CMN_CLK_CFG0) & 0xf0) <= 0x10)
+		MIPI_OUTP((ctrl->phy_io.base) + DSIPHY_CMN_CLK_CFG0, 0x32);
 
 	if (pd->lanecfg_len != (num_of_lanes * DSIPHY_LANE_CFG_NUM)) {
 		pr_err("%s: wrong lane cfg\n", __func__);

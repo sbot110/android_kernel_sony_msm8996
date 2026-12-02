@@ -52,6 +52,12 @@
 #include <pcie_core.h>
 #include <bcmpcie.h>
 #include <dhd_pcie.h>
+#include <linux/interrupt.h>
+#include <linux/irq.h>
+#include <linux/pci.h>
+#ifdef CONFIG_ARCH_QCOM
+#include <linux/msm_pcie.h>
+#endif
 
 #if defined(DHD_LB)
 #include <linux/cpu.h>
@@ -6183,6 +6189,12 @@ dhd_prot_debug_info_print(dhd_pub_t *dhd)
 	dhd_bus_cmn_readshared(dhd->bus, &rd, RING_RD_UPD, flow_ring->idx);
 	dhd_bus_cmn_readshared(dhd->bus, &wr, RING_WR_UPD, flow_ring->idx);
 	DHD_ERROR(("CtrlCpl: From Shared Mem: RD: %d WR %d \r\n", rd, wr));
+	if (flow_ring->dma_buf.va) {
+		u32 *cpl_w = (u32 *)flow_ring->dma_buf.va;
+		DHD_ERROR(("CtrlCpl dma pa=0x%llx len=%u w[0..3]=0x%08x 0x%08x 0x%08x 0x%08x\n",
+			(u64)flow_ring->dma_buf.pa, flow_ring->dma_buf.len,
+			cpl_w[0], cpl_w[1], cpl_w[2], cpl_w[3]));
+	}
 
 	intstatus = si_corereg(dhd->bus->sih, dhd->bus->sih->buscoreidx, PCIMailBoxInt, 0, 0);
 	intmask = si_corereg(dhd->bus->sih, dhd->bus->sih->buscoreidx, PCIMailBoxMask, 0, 0);
@@ -6193,6 +6205,45 @@ dhd_prot_debug_info_print(dhd_pub_t *dhd)
 	DHD_ERROR(("intstatus=0x%x intmask=0x%x mbintstatus=0x%x\n,",
 		intstatus, intmask, mbintstatus));
 	DHD_ERROR(("d2h_mb_data=0x%x def_intmask=0x%x \r\n", d2h_mb_data, dhd->bus->def_intmask));
+	if (dhd->bus && dhd->bus->dev) {
+		struct pci_dev *pdev = dhd->bus->dev;
+		struct irq_data *idata = irq_get_irq_data(pdev->irq);
+		u16 cmd = 0, st = 0, msi_ctl = 0, rc_cmd = 0, rc_br = 0;
+		u16 devsta = 0, lnksta = 0;
+		bool pending = false, active = false, masked = false;
+		int pend_rc;
+		int msi_cap = pci_find_capability(pdev, PCI_CAP_ID_MSI);
+		phys_addr_t bar0 = pci_resource_start(pdev, 0);
+		phys_addr_t bar2 = pci_resource_start(pdev, 2);
+
+		pci_read_config_word(pdev, PCI_COMMAND, &cmd);
+		pci_read_config_word(pdev, PCI_STATUS, &st);
+		pcie_capability_read_word(pdev, PCI_EXP_DEVSTA, &devsta);
+		pcie_capability_read_word(pdev, PCI_EXP_LNKSTA, &lnksta);
+		if (msi_cap)
+			pci_read_config_word(pdev, msi_cap + PCI_MSI_FLAGS, &msi_ctl);
+		if (pdev->bus && pdev->bus->self) {
+			pci_read_config_word(pdev->bus->self, PCI_COMMAND, &rc_cmd);
+			pci_read_config_word(pdev->bus->self, PCI_BRIDGE_CONTROL, &rc_br);
+		}
+		pend_rc = irq_get_irqchip_state(pdev->irq, IRQCHIP_STATE_PENDING, &pending);
+		irq_get_irqchip_state(pdev->irq, IRQCHIP_STATE_ACTIVE, &active);
+		irq_get_irqchip_state(pdev->irq, IRQCHIP_STATE_MASKED, &masked);
+		DHD_ERROR(("irq=%d hwirq=%lu trig=0x%x pend=%d(rc=%d) act=%d mask=%d reg=%d intrcount=%u dpc_sched=%d cmd=0x%x st=0x%x msi_cap=%d msi_ctl=0x%x rc_cmd=0x%x rc_br=0x%x corerev=%u\n",
+			pdev->irq, idata ? idata->hwirq : 0UL,
+			idata ? irqd_get_trigger_type(idata) : 0U,
+			pending, pend_rc, active, masked,
+			dhd->bus->irq_registered, dhd->bus->intrcount,
+			dhd->bus->dpc_sched, cmd, st, msi_cap, msi_ctl,
+			rc_cmd, rc_br,
+			dhd->bus->sih ? dhd->bus->sih->buscorerev : 0U));
+		DHD_ERROR(("ep_info: bar0=%pa bar2=%pa dmask=0x%llx cdmask=0x%llx devsta=0x%x lnksta=0x%x\n",
+			&bar0, &bar2, (u64)dma_get_mask(&pdev->dev),
+			(u64)pdev->dev.coherent_dma_mask, devsta, lnksta));
+#ifdef CONFIG_ARCH_QCOM
+		msm_pcie_dump_irq_regs(pdev);
+#endif
+	}
 
 	return 0;
 }

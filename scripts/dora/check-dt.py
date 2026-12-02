@@ -211,9 +211,18 @@ def validate(nodes, provider_source=None, owner_source=None):
         raise ValueError("unvalidated OTG/SuperSpeed mode enabled")
     if "extcon" in usb:
         raise ValueError("unported USB ID/VBUS extcon provider")
+    phandle_map = {
+        n["props"]["phandle"]: n for n in nodes.values() if "phandle" in n["props"]
+    }
     for node in nodes.values():
         if b"qcom,qpnp-smbcharger\0" in node["props"].get("compatible", b""):
-            raise ValueError("charger needs the real DPDM/USB provider before DT activation")
+            if node["props"].get("status", b"okay\0") != b"okay\0":
+                continue
+            phy = phandle_map.get(node["props"].get("dpdm-supply", b""))
+            if (not phy or b"sony,dora-qusb2-phy" not in phy["props"].get("compatible", b"")
+                    or "#regulator-cells" not in phy["props"]
+                    or "qcom,enable-dpdm-pulsing" not in phy["props"]):
+                raise ValueError("charger requires real sony,dora-qusb2-phy DPDM provider")
     return checked
 
 

@@ -2368,6 +2368,7 @@ static struct snd_soc_dai_driver msm_fe_dais[] = {
 			.rate_min =	8000,
 			.rate_max = 384000,
 		},
+#ifndef CONFIG_SND_SOC_SONY_MSM8996
 		.capture = {
 			.stream_name = "MultiMedia10 Capture",
 			.aif_name = "MM_UL10",
@@ -2381,7 +2382,15 @@ static struct snd_soc_dai_driver msm_fe_dais[] = {
 			.rate_min = 8000,
 			.rate_max = 48000,
 		},
+#endif
 		.ops = &msm_fe_Multimedia_dai_ops,
+#ifdef CONFIG_SND_SOC_SONY_MSM8996
+		/*
+		 * MSM8996 binds MultiMedia10 to msm-compress-dsp (Compress3);
+		 * without compress_new, soc_new_pcm runs with rtd->compr == NULL.
+		 */
+		.compress_new = snd_soc_new_compress,
+#endif
 		.name = "MultiMedia10",
 		.probe = fe_dai_probe,
 	},

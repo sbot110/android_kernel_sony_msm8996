@@ -166,6 +166,10 @@ static int qcom_rmtfs_mem_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
+	pr_err("step77_rmtfs: skipping qcom_rmtfs_mem probe base=%pa sz=%pa (Sony uses msm_sharedmem)\n",
+	       &rmem->base, &rmem->size);
+	return -ENODEV;
+
 	ret = of_property_read_u32(node, "qcom,client-id", &client_id);
 	if (ret) {
 		dev_err(&pdev->dev, "failed to parse \"qcom,client-id\"\n");

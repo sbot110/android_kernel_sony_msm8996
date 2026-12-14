@@ -4,6 +4,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/delay.h>
 #include <linux/string.h>
 #include <linux/firmware.h>
 #include <linux/io.h>
@@ -28,6 +29,7 @@
 #include <soc/qcom/ramdump.h>
 #include <soc/qcom/subsystem_restart.h>
 #include <soc/qcom/secure_buffer.h>
+#include <linux/qcom_scm.h>
 #include <linux/soc/qcom/smem.h>
 #include <linux/kthread.h>
 
@@ -549,6 +551,35 @@ int pil_assign_mem_to_linux(struct pil_desc *desc, phys_addr_t addr,
 	int destVM[1] = {VMID_HLOS};
 	int destVMperm[1] = {PERM_READ | PERM_WRITE | PERM_EXEC};
 
+	if (!strcmp(desc->name, "modem") && size > SZ_1M &&
+	    qcom_scm_is_available()) {
+		phys_addr_t cur = addr;
+		size_t rem = size;
+
+		pr_err("step79_ssr: assign_to_linux start %pa sz=%zx vmid=%d\n",
+		       &addr, size, desc->subsys_vmid);
+		while (rem) {
+			size_t chunk = min_t(size_t, rem, SZ_2M);
+			unsigned int scm_src = BIT(desc->subsys_vmid);
+			struct qcom_scm_vmperm scm_dst[1] = {
+				{ .vmid = QCOM_SCM_VMID_HLOS,
+				  .perm = QCOM_SCM_PERM_RWX },
+			};
+
+			msleep(10);
+			ret = qcom_scm_assign_mem(cur, chunk, &scm_src,
+						  scm_dst, 1);
+			if (ret)
+				panic("%s: failed for %pa size %zx vmid %d rc:%d\n",
+				      __func__, &cur, chunk,
+				      desc->subsys_vmid, ret);
+			cur += chunk;
+			rem -= chunk;
+		}
+		pr_err("step79_ssr: assign_to_linux done ret=0\n");
+		return 0;
+	}
+
 	ret = hyp_assign_phys(addr, size, srcVM, 1, destVM, destVMperm, 1);
 	if (ret)
 		panic("%s: failed for %pa address of size %zx - subsys VMid %d rc:%d\n",
@@ -558,13 +589,57 @@ int pil_assign_mem_to_linux(struct pil_desc *desc, phys_addr_t addr,
 }
 EXPORT_SYMBOL(pil_assign_mem_to_linux);
 
+static bool step70_use_qcom_scm;
+
 int pil_assign_mem_to_subsys_and_linux(struct pil_desc *desc,
 						phys_addr_t addr, size_t size)
 {
-	int ret;
+	int ret = 0;
 	int srcVM[1] = {VMID_HLOS};
 	int destVM[2] = {VMID_HLOS, desc->subsys_vmid};
 	int destVMperm[2] = {PERM_READ | PERM_WRITE, PERM_READ | PERM_WRITE};
+
+	if (!strcmp(desc->name, "modem") && size > SZ_1M) {
+		bool scm_avail = qcom_scm_is_available();
+		phys_addr_t cur = addr;
+		size_t rem = size;
+
+		step70_use_qcom_scm = scm_avail;
+		pr_debug("step74_hyp: pre-MBA assign start=%pa sz=%zx qcom_scm=%d\n",
+			 &addr, size, scm_avail);
+
+		while (rem) {
+			size_t chunk = min_t(size_t, rem,
+					     step70_use_qcom_scm ? SZ_2M : SZ_1M);
+
+			pr_debug("step74_hyp: assign cur=%pa sz=%zx\n",
+				 &cur, chunk);
+			msleep(cur == addr ? 500 : 10);
+			if (step70_use_qcom_scm) {
+				unsigned int scm_src = BIT(QCOM_SCM_VMID_HLOS);
+				struct qcom_scm_vmperm scm_dst[2] = {
+					{ .vmid = QCOM_SCM_VMID_HLOS, .perm = QCOM_SCM_PERM_RW },
+					{ .vmid = desc->subsys_vmid, .perm = QCOM_SCM_PERM_RW },
+				};
+				ret = qcom_scm_assign_mem(cur, chunk, &scm_src,
+							  scm_dst, 2);
+			} else {
+				ret = hyp_assign_phys(cur, chunk, srcVM, 1,
+						      destVM, destVMperm, 2);
+			}
+			pr_debug("step74_hyp: assign cur=%pa ret=%d\n",
+				 &cur, ret);
+			if (ret) {
+				pil_err(desc, "%s: failed for %pa address of size %zx - subsys VMid %d rc:%d\n",
+					__func__, &cur, chunk,
+					desc->subsys_vmid, ret);
+				return ret;
+			}
+			cur += chunk;
+			rem -= chunk;
+		}
+		return 0;
+	}
 
 	ret = hyp_assign_phys(addr, size, srcVM, 1, destVM, destVMperm, 2);
 	if (ret)
@@ -578,13 +653,48 @@ EXPORT_SYMBOL(pil_assign_mem_to_subsys_and_linux);
 int pil_reclaim_mem(struct pil_desc *desc, phys_addr_t addr, size_t size,
 						int VMid)
 {
-	int ret;
+	int ret = 0;
 	int srcVM[2] = {VMID_HLOS, desc->subsys_vmid};
 	int destVM[1] = {VMid};
 	int destVMperm[1] = {PERM_READ | PERM_WRITE};
 
 	if (VMid == VMID_HLOS)
 		destVMperm[0] = PERM_READ | PERM_WRITE | PERM_EXEC;
+
+	if (!strcmp(desc->name, "modem") && size > SZ_1M) {
+		phys_addr_t cur = addr;
+		size_t rem = size;
+
+		while (rem) {
+			size_t chunk = min_t(size_t, rem,
+					     step70_use_qcom_scm ? SZ_2M : SZ_1M);
+
+			pr_debug("step74_hyp: reclaim cur=%pa sz=%zx vmid=%d qcom_scm=%d\n",
+				 &cur, chunk, VMid, step70_use_qcom_scm);
+			msleep(cur == addr ? 500 : 10);
+			if (step70_use_qcom_scm) {
+				unsigned int scm_src = BIT(QCOM_SCM_VMID_HLOS) |
+						       BIT(desc->subsys_vmid);
+				struct qcom_scm_vmperm scm_dst[1] = {
+					{ .vmid = VMid, .perm = destVMperm[0] },
+				};
+				ret = qcom_scm_assign_mem(cur, chunk, &scm_src,
+							  scm_dst, 1);
+			} else {
+				ret = hyp_assign_phys(cur, chunk, srcVM, 2,
+						      destVM, destVMperm, 1);
+			}
+			if (cur == addr || ret)
+				pr_debug("step74_hyp: reclaim cur=%pa ret=%d\n",
+					 &cur, ret);
+			if (ret)
+				panic("%s: failed for %pa address of size %zx - subsys VMid %d. Fatal error.\n",
+				      __func__, &cur, chunk, desc->subsys_vmid);
+			cur += chunk;
+			rem -= chunk;
+		}
+		return 0;
+	}
 
 	ret = hyp_assign_phys(addr, size, srcVM, 2, destVM, destVMperm, 1);
 	if (ret)
@@ -1074,6 +1184,9 @@ static int pil_load_seg(struct pil_desc *desc, struct pil_seg *seg)
 	}
 
 	if (desc->ops->verify_blob) {
+		if (!strcmp(desc->name, "modem"))
+			pr_err("step65_mss: seg %d verify_blob paddr=%pa sz=%zx\n",
+			       num, &seg->paddr, seg->sz);
 		ret = desc->ops->verify_blob(desc, seg->paddr, seg->sz);
 		if (ret)
 			pil_err(desc, "Blob%u failed verification(rc:%d)\n",
@@ -1292,19 +1405,41 @@ int pil_boot(struct pil_desc *desc)
 		goto release_fw;
 	}
 
+	/*
+	 * On msm8996 SSR, reclaim mpss back to HLOS BEFORE init_image so
+	 * active VMID_MSS_MSA regions stay <= 3 during MBA/auth_mdt.
+	 */
+	if (desc->subsys_vmid > 0 && desc->modem_ssr &&
+	    !strcmp(desc->name, "modem")) {
+		ret = pil_assign_mem_to_linux(desc, priv->region_start,
+			(priv->region_end - priv->region_start));
+		if (ret)
+			pil_err(desc, "Failed to assign to linux, ret- %d\n",
+							ret);
+	}
+
 	pil_log("before_init_image", desc);
 	if (desc->ops->init_image)
 		ret = desc->ops->init_image(desc, fw->data, fw->size,
 				priv->region_start, priv->region);
+	if (!strcmp(desc->name, "modem"))
+		pr_debug("step65_mss: init_image returned %d\n", ret);
 	if (ret) {
 		pil_err(desc, "Initializing image failed(rc:%d)\n", ret);
 		goto err_boot;
 	}
 
 	pil_log("before_mem_setup", desc);
+	if (!strcmp(desc->name, "modem"))
+		pr_debug("step74_hyp: calling mem_setup cpu=%d\n",
+			 raw_smp_processor_id());
 	if (desc->ops->mem_setup)
 		ret = desc->ops->mem_setup(desc, priv->region_start,
 				priv->region_end - priv->region_start);
+	if (!strcmp(desc->name, "modem"))
+		pr_debug("step65_mss: mem_setup returned %d (start=%pa end=%pa cpu=%d)\n",
+			 ret, &priv->region_start, &priv->region_end,
+			 raw_smp_processor_id());
 	if (ret) {
 		pil_err(desc, "Memory setup error(rc:%d)\n", ret);
 		goto err_deinit_image;
@@ -1318,16 +1453,21 @@ int pil_boot(struct pil_desc *desc)
 		 * after MBA is booted
 		 */
 		pil_log("before_assign_mem", desc);
-		if (desc->modem_ssr) {
+		if (desc->modem_ssr && strcmp(desc->name, "modem")) {
 			ret = pil_assign_mem_to_linux(desc, priv->region_start,
 				(priv->region_end - priv->region_start));
 			if (ret)
 				pil_err(desc, "Failed to assign to linux, ret- %d\n",
 								ret);
 		}
+		if (!strcmp(desc->name, "modem"))
+			pr_debug("step77_hyp: post-MBA assign_subsys_and_linux start\n");
 		ret = pil_assign_mem_to_subsys_and_linux(desc,
 				priv->region_start,
 				(priv->region_end - priv->region_start));
+		if (!strcmp(desc->name, "modem"))
+			pr_debug("step77_hyp: post-MBA assign_subsys_and_linux ret=%d\n",
+				 ret);
 		if (ret) {
 			pil_err(desc, "Failed to assign memory, ret - %d\n",
 								ret);
@@ -1337,6 +1477,9 @@ int pil_boot(struct pil_desc *desc)
 	}
 
 	pil_log("before_load_seg", desc);
+	if (!strcmp(desc->name, "modem"))
+		pr_debug("step65_mss: load_segs start (num_segs=%d seq=%d)\n",
+			 priv->num_segs, desc->sequential_loading);
 
 	/**
 	 * Fallback to serial loading of blobs if the
@@ -1354,12 +1497,18 @@ int pil_boot(struct pil_desc *desc)
 		}
 	}
 	mb();
+	if (!strcmp(desc->name, "modem"))
+		pr_debug("step65_mss: load_segs done\n");
 
 	if (desc->subsys_vmid > 0) {
 		pil_log("before_reclaim_mem", desc);
+		if (!strcmp(desc->name, "modem"))
+			pr_debug("step65_mss: pil_reclaim_mem start\n");
 		ret =  pil_reclaim_mem(desc, priv->region_start,
 				(priv->region_end - priv->region_start),
 				desc->subsys_vmid);
+		if (!strcmp(desc->name, "modem"))
+			pr_debug("step65_mss: pil_reclaim_mem ret=%d\n", ret);
 		if (ret) {
 			pil_err(desc, "Failed to assign %s memory, ret - %d\n",
 							desc->name, ret);
@@ -1369,14 +1518,20 @@ int pil_boot(struct pil_desc *desc)
 	}
 
 	pil_log("before_auth_reset", desc);
+	if (!strcmp(desc->name, "modem"))
+		pr_debug("step65_mss: calling auth_and_reset\n");
 	notify_before_auth_and_reset(desc->dev);
 	ret = desc->ops->auth_and_reset(desc);
+	if (!strcmp(desc->name, "modem"))
+		pr_debug("step65_mss: auth_and_reset ret=%d\n", ret);
 	if (ret) {
 		pil_err(desc, "Failed to bring out of reset(rc:%d)\n", ret);
 		goto err_auth_and_reset;
 	}
 	pil_log("reset_done", desc);
 	pil_info(desc, "Brought out of reset\n");
+	if (!strcmp(desc->name, "modem"))
+		pr_debug("step65_mss: Brought out of reset\n");
 	desc->modem_ssr = false;
 err_auth_and_reset:
 	if (ret && desc->subsys_vmid > 0) {
@@ -1693,14 +1848,21 @@ static int __init msm_pil_init(void)
 	for (i = 0; i < resource_size(&res)/sizeof(u32); i++)
 		writel_relaxed(0, pil_info_base + (i * sizeof(u32)));
 
+#ifdef CONFIG_QCOM_MINIDUMP
 	/* Get Global minidump ToC*/
 	g_md_toc = qcom_smem_get(QCOM_SMEM_HOST_ANY, SBL_MINIDUMP_SMEM_ID,
 				 &size);
 	pr_debug("Minidump: g_md_toc is %pa\n", &g_md_toc);
-	if (PTR_ERR(g_md_toc) == -EPROBE_DEFER) {
-		pr_err("SMEM is not initialized.\n");
-		return -EPROBE_DEFER;
+	if (IS_ERR(g_md_toc)) {
+		if (PTR_ERR(g_md_toc) == -EPROBE_DEFER) {
+			pr_err("SMEM is not initialized.\n");
+			return -EPROBE_DEFER;
+		}
+		g_md_toc = NULL;
 	}
+#else
+	(void)size;
+#endif
 
 	pil_wq = alloc_workqueue("pil_workqueue", WQ_HIGHPRI | WQ_UNBOUND, 0);
 	if (!pil_wq)

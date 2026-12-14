@@ -23,6 +23,7 @@ void qcom_rpm_smd_release(struct qcom_smd_rpm *rpm, u32 type, u32 id,
  * Constants used for addressing resources in the RPM.
  */
 #define QCOM_SMD_RPM_BOBB	0x62626f62
+#define QCOM_SMD_RPM_BBYB	0x62796262
 #define QCOM_SMD_RPM_BOOST	0x61747362
 #define QCOM_SMD_RPM_BUS_CLK	0x316b6c63
 #define QCOM_SMD_RPM_BUS_MASTER	0x73616d62

@@ -37,7 +37,7 @@
 		<490000000 6000000>;
 
 	bus_cnoc {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-vidc,bus";
 		label = "cnoc";
 		qcom,bus-master = <MSM_BUS_MASTER_AMPSS_M0>;
@@ -47,7 +47,7 @@
 	};
 
 	venus_bus_ddr {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-vidc,bus";
 		label = "venus-ddr";
 		qcom,bus-master = <MSM_BUS_MASTER_VIDEO_P0>;
@@ -57,7 +57,7 @@
 	};
 
 	venus_bus_vmem {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-vidc,bus";
 		label = "venus-vmem";
 		qcom,bus-master = <MSM_BUS_MASTER_VIDEO_P0_OCMEM>;
@@ -67,7 +67,7 @@
 	};
 
 	arm9_bus_ddr {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-vidc,bus";
 		label = "venus-arm9-ddr";
 		qcom,bus-master = <MSM_BUS_MASTER_VIDEO_P0>;

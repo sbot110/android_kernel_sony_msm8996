@@ -4358,7 +4358,10 @@ static int msm_pcie_get_resources(struct msm_pcie_dev_t *dev,
 
 	PCIE_DBG(dev, "PCIe: RC%d: entry\n", dev->rc_idx);
 
-	dev->bus_scale_table = msm_bus_cl_get_pdata(pdev);
+	if (of_find_property(pdev->dev.of_node, "qcom,msm-bus,name", NULL))
+		dev->bus_scale_table = msm_bus_cl_get_pdata(pdev);
+	else
+		dev->bus_scale_table = NULL;
 	if (!dev->bus_scale_table) {
 		PCIE_DBG(dev, "PCIe: RC%d: No bus scale table for %s\n",
 			dev->rc_idx, dev->pdev->name);

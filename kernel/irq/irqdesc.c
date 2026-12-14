@@ -632,13 +632,21 @@ void irq_init_desc(unsigned int irq)
  * @irq:	The irq number to handle
  *
  */
+DEFINE_PER_CPU(unsigned int, step54_last_irq);
+DEFINE_PER_CPU(int, step54_in_irq);
+
 int generic_handle_irq(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
+	int prev_in;
 
 	if (!desc)
 		return -EINVAL;
+	prev_in = raw_cpu_read(step54_in_irq);
+	raw_cpu_write(step54_last_irq, irq);
+	raw_cpu_write(step54_in_irq, prev_in + 1);
 	generic_handle_irq_desc(desc);
+	raw_cpu_write(step54_in_irq, prev_in);
 	return 0;
 }
 EXPORT_SYMBOL_GPL(generic_handle_irq);

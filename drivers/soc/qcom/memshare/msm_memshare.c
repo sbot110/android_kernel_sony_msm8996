@@ -12,6 +12,8 @@
 #include <linux/platform_device.h>
 #include <linux/notifier.h>
 #include <linux/soc/qcom/qmi.h>
+#include <linux/delay.h>
+#include <linux/qcom_scm.h>
 #include <soc/qcom/subsystem_restart.h>
 #include <soc/qcom/subsystem_notif.h>
 #include <soc/qcom/scm.h>
@@ -202,13 +204,44 @@ static void initialize_client(void)
  *  ramdump in elf format.
  */
 
+static int memshare_assign_mem(phys_addr_t addr, size_t size,
+			       unsigned int src_vmid, int dst_vmid,
+			       int dst_perm)
+{
+	int ret = 0;
+
+	if (qcom_scm_is_available()) {
+		phys_addr_t cur = addr;
+		size_t rem = size;
+
+		while (rem) {
+			size_t chunk = min_t(size_t, rem, SZ_2M);
+			unsigned int scm_src = BIT(src_vmid);
+			struct qcom_scm_vmperm scm_dst[1] = {
+				{ .vmid = dst_vmid, .perm = dst_perm },
+			};
+
+			msleep(10);
+			ret = qcom_scm_assign_mem(cur, chunk, &scm_src,
+						  scm_dst, 1);
+			pr_err("step79_memshare: scm_assign %pa sz=%zx %u->%d ret=%d\n",
+			       &cur, chunk, src_vmid, dst_vmid, ret);
+			if (ret)
+				return ret;
+			cur += chunk;
+			rem -= chunk;
+		}
+		return 0;
+	}
+
+	return hyp_assign_phys(addr, size, &src_vmid, 1,
+			       &dst_vmid, &dst_perm, 1);
+}
+
 static int mem_share_do_ramdump(void)
 {
 	int i = 0, ret;
 	char *client_name = NULL;
-	u32 source_vmlist[1] = {VMID_MSS_MSA};
-	int dest_vmids[1] = {VMID_HLOS};
-	int dest_perms[1] = {PERM_READ|PERM_WRITE|PERM_EXEC};
 
 	for (i = 0; i < num_clients; i++) {
 
@@ -245,12 +278,11 @@ static int mem_share_do_ramdump(void)
 				client_name);
 			if (memblock[i].alloc_request)
 				continue;
-			ret = hyp_assign_phys(
+			ret = memshare_assign_mem(
 					memblock[i].phy_addr,
 					memblock[i].size,
-					source_vmlist,
-					1, dest_vmids,
-					dest_perms, 1);
+					VMID_MSS_MSA, VMID_HLOS,
+					PERM_READ|PERM_WRITE|PERM_EXEC);
 			if (ret) {
 				/*
 				 * This is an error case as hyp
@@ -298,9 +330,6 @@ static int modem_notifier_cb(struct notifier_block *this, unsigned long code,
 					void *_cmd)
 {
 	int i, ret, size = 0;
-	u32 source_vmlist[1] = {VMID_MSS_MSA};
-	int dest_vmids[1] = {VMID_HLOS};
-	int dest_perms[1] = {PERM_READ|PERM_WRITE|PERM_EXEC};
 	struct notif_data *notifdata = NULL;
 
 	mutex_lock(&memsh_drv->mem_share);
@@ -368,12 +397,11 @@ static int modem_notifier_cb(struct notifier_block *this, unsigned long code,
 					"memshare: hypervisor unmapping for allocated memory with client id: %d\n",
 					memblock[i].client_id);
 				if (memblock[i].hyp_mapping) {
-					ret = hyp_assign_phys(
+					ret = memshare_assign_mem(
 							memblock[i].phy_addr,
 							memblock[i].size,
-							source_vmlist,
-							1, dest_vmids,
-							dest_perms, 1);
+							VMID_MSS_MSA, VMID_HLOS,
+							PERM_READ|PERM_WRITE|PERM_EXEC);
 					if (ret &&
 						memblock[i].hyp_mapping == 1) {
 						/*
@@ -423,9 +451,6 @@ static struct notifier_block nb = {
 static void shared_hyp_mapping(int client_id)
 {
 	int ret;
-	u32 source_vmlist[1] = {VMID_HLOS};
-	int dest_vmids[1] = {VMID_MSS_MSA};
-	int dest_perms[1] = {PERM_READ|PERM_WRITE};
 
 	if (client_id == DHMS_MEM_CLIENT_INVALID) {
 		dev_err(memsh_child->dev,
@@ -433,10 +458,10 @@ static void shared_hyp_mapping(int client_id)
 		return;
 	}
 
-	ret = hyp_assign_phys(memblock[client_id].phy_addr,
-			memblock[client_id].size,
-			source_vmlist, 1, dest_vmids,
-			dest_perms, 1);
+	ret = memshare_assign_mem(memblock[client_id].phy_addr,
+				  memblock[client_id].size,
+				  VMID_HLOS, VMID_MSS_MSA,
+				  PERM_READ | PERM_WRITE);
 
 	if (ret != 0) {
 		dev_err(memsh_child->dev, "memshare: hyp_assign_phys failed size=%u err=%d\n",
@@ -457,9 +482,8 @@ static void handle_alloc_generic_req(struct qmi_handle *handle,
 
 	mutex_lock(&memsh_drv->mem_share);
 	alloc_req = (struct mem_alloc_generic_req_msg_v01 *)decoded_msg;
-	dev_info(memsh_child->dev,
-		"memshare_alloc: memory alloc request received for client id: %d, proc_id: %d, request size: %d\n",
-		alloc_req->client_id, alloc_req->proc_id, alloc_req->num_bytes);
+	pr_err("step79_memshare: alloc_req client=%d proc=%d bytes=%d\n",
+	       alloc_req->client_id, alloc_req->proc_id, alloc_req->num_bytes);
 	alloc_resp = kzalloc(sizeof(*alloc_resp),
 					GFP_KERNEL);
 	if (!alloc_resp) {
@@ -547,9 +571,6 @@ static void handle_free_generic_req(struct qmi_handle *handle,
 	struct mem_free_generic_resp_msg_v01 free_resp;
 	int rc, flag = 0, ret = 0, size = 0;
 	uint32_t client_id;
-	u32 source_vmlist[1] = {VMID_MSS_MSA};
-	int dest_vmids[1] = {VMID_HLOS};
-	int dest_perms[1] = {PERM_READ|PERM_WRITE|PERM_EXEC};
 
 	mutex_lock(&memsh_drv->mem_free);
 	free_req = (struct mem_free_generic_req_msg_v01 *)decoded_msg;
@@ -569,9 +590,9 @@ static void handle_free_generic_req(struct qmi_handle *handle,
 		dev_dbg(memsh_child->dev,
 			"memshare_free: hypervisor unmapping for client_id:%d - size: %d\n",
 			client_id, memblock[client_id].size);
-		ret = hyp_assign_phys(memblock[client_id].phy_addr,
-				memblock[client_id].size, source_vmlist, 1,
-				dest_vmids, dest_perms, 1);
+		ret = memshare_assign_mem(memblock[client_id].phy_addr,
+				memblock[client_id].size, VMID_MSS_MSA,
+				VMID_HLOS, PERM_READ|PERM_WRITE|PERM_EXEC);
 		if (ret && memblock[client_id].hyp_mapping == 1) {
 		/*
 		 * This is an error case as hyp mapping was successful
@@ -662,10 +683,8 @@ static void handle_query_size_req(struct qmi_handle *handle,
 	query_resp->resp.error = QMI_ERR_NONE_V01;
 	mutex_unlock(&memsh_drv->mem_share);
 
-	dev_info(memsh_child->dev,
-		"memshare_query: client_id : %d, query_resp.size :%d, query_resp.resp.result :%lx\n",
-		query_req->client_id, query_resp->size,
-		(unsigned long)query_resp->resp.result);
+	pr_err("step79_memshare: query_size client=%d proc=%d size=%u\n",
+	       query_req->client_id, query_req->proc_id, query_resp->size);
 	rc = qmi_send_response(mem_share_svc_handle, sq, txn,
 			  MEM_QUERY_SIZE_RESP_MSG_V01,
 			  MEM_QUERY_MAX_MSG_LEN_V01,
@@ -773,7 +792,7 @@ static void memshare_init_worker(struct work_struct *work)
 		destroy_workqueue(mem_share_svc_workqueue);
 		return;
 	}
-	dev_dbg(memsh_child->dev, "memshare: memshare_init successful\n");
+	pr_err("step79_memshare: svc registered ok\n");
 }
 
 static int memshare_child_probe(struct platform_device *pdev)

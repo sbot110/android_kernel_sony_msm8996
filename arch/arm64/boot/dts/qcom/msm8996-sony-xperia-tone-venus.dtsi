@@ -13,7 +13,7 @@
 &soc {
     dora_venus: video-codec@c00000 {
         compatible = "qcom,msm-vidc";
-        status = "disabled";
+        status = "okay";
 
         reg = <0x00c00000 0x000ff000>;
         interrupts = <GIC_SPI 287 IRQ_TYPE_LEVEL_HIGH>;
@@ -23,6 +23,15 @@
         qcom,firmware-name = "venus";
         qcom,max-hw-load = <2563200>;
         qcom,imem-size = <524288>;
+        qcom,never-unload-fw;
+        qcom,sw-power-collapse;
+        qcom,reg-presets = <0x80010 0xffffffff>, <0x80018 0x00001556>,
+                           <0x8001C 0x00001556>;
+
+        mmagic-venus-supply = <&gdsc_mmagic_video>;
+        venus-supply = <&gdsc_venus>;
+        venus-core0-supply = <&gdsc_venus_core0>;
+        venus-core1-supply = <&gdsc_venus_core1>;
 
         clock-names = "smmu_ahb_clk", "smmu_axi_clk",
                       "mmagic_video_axi", "core_clk",
@@ -40,5 +49,27 @@
                  <&mmcc VIDEO_SUBCORE1_CLK>;
 
         qcom,clock-configs = <0 0 0 1 0 0 0 1 1>;
+    };
+
+    pil_venus: qcom,venus@ce0000 {
+        compatible = "qcom,pil-tz-generic";
+        reg = <0x00ce0000 0x4000>;
+
+        vdd-supply = <&gdsc_venus>;
+        qcom,proxy-reg-names = "vdd";
+
+        clocks = <&mmcc VIDEO_CORE_CLK>,
+                 <&mmcc VIDEO_AHB_CLK>,
+                 <&mmcc VIDEO_AXI_CLK>,
+                 <&mmcc VIDEO_MAXI_CLK>;
+        clock-names = "core_clk", "iface_clk",
+                      "bus_clk", "maxi_clk";
+        qcom,proxy-clock-names = "core_clk", "iface_clk",
+                                 "bus_clk", "maxi_clk";
+
+        qcom,pas-id = <9>;
+        qcom,proxy-timeout-ms = <10000>;
+        qcom,firmware-name = "venus";
+        memory-region = <&venus_region>;
     };
 };

@@ -20,6 +20,9 @@
 #include <linux/sched/idle.h>
 #include <linux/hypervisor.h>
 #include <linux/suspend.h>
+#include <linux/sched/clock.h>
+
+extern void step54_report_cpu_state(int cpu, const char *tag);
 
 #include "smpboot.h"
 
@@ -269,6 +272,24 @@ static void flush_smp_call_function_queue(bool warn_cpu_offline)
  *
  * Returns 0 on success, else a negative status code.
  */
+static noinline void step54_csd_lock_wait(struct __call_single_data *csd,
+					  int target_cpu)
+{
+	u64 start = local_clock();
+	bool warned = false;
+
+	while (READ_ONCE(csd->flags) & CSD_FLAG_LOCK) {
+		if (!warned && local_clock() - start > 5000000000ULL) {
+			warned = true;
+			pr_emerg("step54: CPU%d csd_wait >5s waiting for CPU%d!\n",
+				 smp_processor_id(), target_cpu);
+			step54_report_cpu_state(target_cpu, "csd_wait");
+		}
+		cpu_relax();
+	}
+	smp_acquire__after_ctrl_dep();
+}
+
 int smp_call_function_single(int cpu, smp_call_func_t func, void *info,
 			     int wait)
 {
@@ -303,7 +324,7 @@ int smp_call_function_single(int cpu, smp_call_func_t func, void *info,
 	err = generic_exec_single(cpu, csd, func, info);
 
 	if (wait)
-		csd_lock_wait(csd);
+		step54_csd_lock_wait(csd, cpu);
 
 	put_cpu();
 

@@ -1396,6 +1396,15 @@ static int msm_vidc_setup_context_bank(struct context_bank_info *cb,
 	}
 
 	cb->domain = iommu_get_domain_for_dev(cb->dev);
+	if (!cb->domain) {
+		rc = of_find_property(cb->dev->of_node, "iommus", NULL) ?
+			-EPROBE_DEFER : -ENODEV;
+		if (rc != -EPROBE_DEFER)
+			dprintk(VIDC_ERR,
+				"%s - failed to get iommu domain for %s\n",
+				__func__, dev_name(cb->dev));
+		goto remove_cb;
+	}
 
 	/*
 	 * configure device segment size and segment boundary to ensure

@@ -95,6 +95,8 @@ static int setup_shared_ram_perms(u32 client_id, phys_addr_t addr, u32 size,
 		ret = hyp_assign_phys(addr, size, source_vmlist, 1, dest_vmids,
 					dest_perms, 2);
 	}
+	pr_err("step76_sharedmem: client=%u addr=%pa size=0x%x ret=%d\n",
+	       client_id, &addr, size, ret);
 	if (ret != 0) {
 		if (ret == -EINVAL)
 			pr_warn("hyp_assign_phys is not supported!\n");

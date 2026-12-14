@@ -3104,6 +3104,9 @@ static int smbchg_system_temp_level_set(struct smbchg_chip *chip,
 	if (lvl_sel == chip->therm_lvl_sel)
 		return 0;
 
+	pr_debug("step63_smbchg: system_temp_level=%d (prev=%d)\n",
+		 lvl_sel, chip->therm_lvl_sel);
+
 	mutex_lock(&chip->therm_lvl_lock);
 #ifdef CONFIG_QPNP_SMBCHARGER_EXTENSION
 	if (somc_chg_hvdcp3_is_preparing(chip)) {

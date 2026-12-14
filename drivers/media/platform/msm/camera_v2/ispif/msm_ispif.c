@@ -2042,7 +2042,6 @@ static int ispif_probe(struct platform_device *pdev)
 	rc = msm_ispif_get_clk_info(ispif, pdev);
 	if (rc < 0) {
 		pr_err("%s: msm_isp_get_clk_info() failed\n", __func__);
-		rc = -EFAULT;
 		goto get_clk_fail;
 	}
 	mutex_init(&ispif->mutex);

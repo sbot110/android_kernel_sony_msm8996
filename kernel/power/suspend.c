@@ -115,6 +115,9 @@ static void s2idle_enter(void)
 	trace_suspend_resume(TPS("machine_suspend"), PM_SUSPEND_TO_IDLE, false);
 }
 
+static int step53_attempt;
+static int step53_cur_attempt;
+
 static void s2idle_loop(void)
 {
 	pm_pr_dbg("suspend-to-idle\n");
@@ -134,10 +137,22 @@ static void s2idle_loop(void)
 		 * so prevent them from terminating the loop right away.
 		 */
 		error = dpm_noirq_suspend_devices(PMSG_SUSPEND);
-		if (!error)
+		if (step53_cur_attempt == 3) {
+			pr_info("step53: attempt=3 dpm_noirq_suspend ret=%d\n",
+				error);
+			dpm_noirq_resume_devices(PMSG_RESUME);
+			dpm_noirq_end();
+			break;
+		}
+		if (!error) {
+			pr_info("step53: attempt=%d entering s2idle_enter\n",
+				step53_cur_attempt);
 			s2idle_enter();
-		else if (error == -EBUSY && pm_wakeup_pending())
+			pr_info("step53: attempt=%d exited s2idle_enter\n",
+				step53_cur_attempt);
+		} else if (error == -EBUSY && pm_wakeup_pending()) {
 			error = 0;
+		}
 
 		if (!error && s2idle_ops && s2idle_ops->wake)
 			s2idle_ops->wake();
@@ -513,13 +528,22 @@ int suspend_devices_and_enter(suspend_state_t state)
 	error = dpm_suspend_start(PMSG_SUSPEND);
 	if (error) {
 		pr_err("Some devices failed to suspend, or early wake event detected\n");
+		pr_info("step53: attempt=%d dpm_suspend_start err=%d\n",
+			step53_cur_attempt, error);
 		log_suspend_abort_reason(
 				"Some devices failed to suspend, or early wake event detected");
 		goto Recover_platform;
 	}
+	pr_info("step53: attempt=%d dpm_suspend_start OK\n",
+		step53_cur_attempt);
 	suspend_test_finish("suspend devices");
 	if (suspend_test(TEST_DEVICES))
 		goto Recover_platform;
+
+	if (step53_cur_attempt == 2) {
+		msleep(200);
+		goto Recover_platform;
+	}
 
 	do {
 		error = suspend_enter(state, &wakeup);
@@ -528,6 +552,8 @@ int suspend_devices_and_enter(suspend_state_t state)
  Resume_devices:
 	suspend_test_start();
 	dpm_resume_end(PMSG_RESUME);
+	pr_info("step53: attempt=%d dpm_resume_end done\n",
+		step53_cur_attempt);
 	suspend_test_finish("resume devices");
 	trace_suspend_resume(TPS("resume_console"), state, true);
 	resume_console();
@@ -595,12 +621,26 @@ static int enter_state(suspend_state_t state)
 
 	pm_pr_dbg("Preparing system for sleep (%s)\n", mem_sleep_labels[state]);
 	pm_suspend_clear_flags();
+	if (step53_attempt < 4) {
+		step53_cur_attempt = ++step53_attempt;
+		pr_info("step53: enter_state(%d) pre attempt=%d\n",
+			state, step53_cur_attempt);
+		msleep(1200);
+	} else {
+		step53_cur_attempt = 4;
+		pr_info("step53: enter_state(%d) attempt>=4\n", state);
+	}
 	error = suspend_prepare(state);
-	if (error)
+	if (error) {
+		pr_info("step53: attempt=%d suspend_prepare err=%d\n",
+			step53_cur_attempt, error);
 		goto Unlock;
+	}
 
-	if (suspend_test(TEST_FREEZER))
+	if (suspend_test(TEST_FREEZER) || step53_cur_attempt == 1) {
+		pr_info("step53: attempt=%d freezer OK\n", step53_cur_attempt);
 		goto Finish;
+	}
 
 	trace_suspend_resume(TPS("suspend_enter"), state, false);
 	pm_pr_dbg("Suspending system (%s)\n", mem_sleep_labels[state]);

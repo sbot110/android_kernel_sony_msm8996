@@ -778,12 +778,13 @@ static int msm_apm_read_supply(struct msm_apm_ctrl_dev *ctrl_dev)
 	if (ctrl_dev->msm_id != MSM8996_ID && ctrl_dev->msm_id != MSM8996PRO_ID)
 		return ctrl_dev->supply;
 	mode = readl_relaxed(ctrl_dev->reg_base + APCC_APM_MODE);
-	status = readl_relaxed(ctrl_dev->reg_base + APCC_APM_CTL_STS);
+	status = readl_relaxed(ctrl_dev->reg_base + APCC_APM_CTL_STS) &
+		 MSM_APM_CTL_STS_MASK;
 	rmb();
 	if (mode != readl_relaxed(ctrl_dev->reg_base + APCC_APM_MODE) ||
-	    status != readl_relaxed(ctrl_dev->reg_base + APCC_APM_CTL_STS))
+	    status != (readl_relaxed(ctrl_dev->reg_base + APCC_APM_CTL_STS) &
+		       MSM_APM_CTL_STS_MASK))
 		return -EAGAIN;
-	status &= MSM_APM_CTL_STS_MASK;
 	if (mode == MSM_APM_APCC_MODE_VAL && status == MSM_APM_APCC_DONE_VAL)
 		return MSM_APM_SUPPLY_APCC;
 	if (mode == MSM_APM_MX_MODE_VAL && status == MSM_APM_MX_DONE_VAL)
@@ -801,8 +802,14 @@ int msm_apm_get_supply(struct msm_apm_ctrl_dev *ctrl_dev)
 	ret = ctrl_dev->error;
 	if (!ret) {
 		ret = msm_apm_read_supply(ctrl_dev);
-		if (ret < 0)
+		if (ret < 0) {
+			dev_err(ctrl_dev->dev,
+				"APM get_supply failed (%d): mode=0x%x status=0x%x\n",
+				ret,
+				readl_relaxed(ctrl_dev->reg_base + APCC_APM_MODE),
+				readl_relaxed(ctrl_dev->reg_base + APCC_APM_CTL_STS));
 			ctrl_dev->error = ret;
+		}
 	}
 	mutex_unlock(&ctrl_dev->transaction_lock);
 	return ret;
@@ -822,6 +829,7 @@ EXPORT_SYMBOL(msm_apm_get_supply);
 int msm_apm_set_supply(struct msm_apm_ctrl_dev *ctrl_dev,
 		       enum msm_apm_supply supply)
 {
+	static bool first_switch_logged;
 	int ret;
 
 	if (IS_ERR_OR_NULL(ctrl_dev))
@@ -839,6 +847,9 @@ int msm_apm_set_supply(struct msm_apm_ctrl_dev *ctrl_dev,
 		ret = 0;
 		goto out;
 	}
+	if (!first_switch_logged)
+		dev_warn(ctrl_dev->dev, "APM switching %d -> %d\n",
+			 ret, (int)supply);
 	switch (supply) {
 	case MSM_APM_SUPPLY_APCC:
 		ret = msm_apm_switch_to_apcc(ctrl_dev);
@@ -855,6 +866,10 @@ int msm_apm_set_supply(struct msm_apm_ctrl_dev *ctrl_dev,
 		ret = msm_apm_read_supply(ctrl_dev);
 		if (ret >= 0)
 			ret = ret == (int)supply ? 0 : -EIO;
+	}
+	if (!first_switch_logged) {
+		first_switch_logged = true;
+		dev_warn(ctrl_dev->dev, "APM switch done, rc=%d\n", ret);
 	}
 fault:
 	/* A timeout/SMC error can follow applied writes. Never retry from a
@@ -1101,8 +1116,23 @@ static int msm_apm_probe(struct platform_device *pdev)
 	}
 
 	ret = msm_apm_read_supply(ctrl);
-	if (ret < 0)
+	if (ret == -EIO &&
+	    (ctrl->msm_id == MSM8996_ID || ctrl->msm_id == MSM8996PRO_ID)) {
+		u32 mode = readl_relaxed(ctrl->reg_base + APCC_APM_MODE);
+		u32 status = readl_relaxed(ctrl->reg_base + APCC_APM_CTL_STS);
+
+		dev_warn(dev,
+			 "APM initial HW state mode=0x%x status=0x%x ver=0x%x; switching to APCC\n",
+			 mode, status, ctrl->version);
+		ret = msm_apm_switch_to_apcc(ctrl);
+		if (!ret)
+			ret = msm_apm_read_supply(ctrl);
+	}
+	if (ret < 0) {
+		dev_err(dev, "Failed to initialize APM supply state: ret=%d\n",
+			ret);
 		goto free;
+	}
 	ctrl->supply = ret;
 	get_device(dev);
 	__module_get(THIS_MODULE);

@@ -40,6 +40,55 @@ static DEFINE_PER_CPU(struct cpufreq_suspend_t, suspend_data);
 static DEFINE_PER_CPU(int, cached_resolve_idx);
 static DEFINE_PER_CPU(unsigned int, cached_resolve_freq);
 
+static unsigned long cached_cpu_rate[NR_CPUS];
+
+static unsigned long msm_cpufreq_cbf_rate(unsigned long max_cpu_rate)
+{
+	if (max_cpu_rate <= 345600000UL)
+		return 307200000UL;
+	if (max_cpu_rate <= 422400000UL)
+		return 384000000UL;
+	if (max_cpu_rate <= 556800000UL)
+		return 460800000UL;
+	if (max_cpu_rate <= 652800000UL)
+		return 595200000UL;
+	if (max_cpu_rate <= 729600000UL)
+		return 672000000UL;
+	if (max_cpu_rate <= 844800000UL)
+		return 748800000UL;
+	if (max_cpu_rate <= 960000000UL)
+		return 825600000UL;
+	if (max_cpu_rate <= 1113600000UL)
+		return 902400000UL;
+	if (max_cpu_rate <= 1324800000UL)
+		return 979200000UL;
+	if (max_cpu_rate <= 1593600000UL)
+		return 1056000000UL;
+	return 1190400000UL;
+}
+
+static void msm_cpufreq_update_cbf(unsigned int cpu, unsigned long cpu_rate)
+{
+	unsigned long max_rate = 0, cbf_rate;
+	long rounded;
+	int i;
+
+	if (!l2_clk)
+		return;
+	mutex_lock(&l2bw_lock);
+	for_each_possible_cpu(i) {
+		if (clk_is_match(cpu_clk[i], cpu_clk[cpu]))
+			cached_cpu_rate[i] = cpu_rate;
+		if (cached_cpu_rate[i] > max_rate)
+			max_rate = cached_cpu_rate[i];
+	}
+	cbf_rate = msm_cpufreq_cbf_rate(max_rate);
+	rounded = clk_round_rate(l2_clk, cbf_rate);
+	if (rounded > 0)
+		clk_set_rate(l2_clk, rounded);
+	mutex_unlock(&l2bw_lock);
+}
+
 static int set_cpu_freq(struct cpufreq_policy *policy, unsigned int new_freq,
 			unsigned int index)
 {
@@ -56,7 +105,11 @@ static int set_cpu_freq(struct cpufreq_policy *policy, unsigned int new_freq,
 
 	rate = new_freq * 1000;
 	rate = clk_round_rate(cpu_clk[policy->cpu], rate);
+	if (new_freq > freqs.old)
+		msm_cpufreq_update_cbf(policy->cpu, rate);
 	ret = clk_set_rate(cpu_clk[policy->cpu], rate);
+	if (!ret && new_freq <= freqs.old)
+		msm_cpufreq_update_cbf(policy->cpu, rate);
 	cpufreq_freq_transition_end(policy, &freqs, ret);
 	if (!ret) {
 		arch_set_freq_scale(policy->related_cpus, new_freq,
@@ -151,7 +204,7 @@ static int msm_cpufreq_init(struct cpufreq_policy *policy)
 	 * same policy.
 	 */
 	for_each_possible_cpu(cpu)
-		if (cpu_clk[cpu] == cpu_clk[policy->cpu])
+		if (clk_is_match(cpu_clk[cpu], cpu_clk[policy->cpu]))
 			cpumask_set_cpu(cpu, policy->cpus);
 
 	policy->freq_table = table;
@@ -410,8 +463,11 @@ static int msm_cpufreq_probe(struct platform_device *pdev)
 	struct cpufreq_frequency_table *ftbl;
 
 	l2_clk = devm_clk_get(dev, "l2_clk");
-	if (IS_ERR(l2_clk))
+	if (IS_ERR(l2_clk)) {
+		if (PTR_ERR(l2_clk) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
 		l2_clk = NULL;
+	}
 
 	for_each_possible_cpu(cpu) {
 		snprintf(clk_name, sizeof(clk_name), "cpu%d_clk", cpu);
@@ -455,14 +511,14 @@ static int msm_cpufreq_probe(struct platform_device *pdev)
 			continue;
 		}
 
-		if (cpu_clk[cpu] != cpu_clk[cpu - 1] && IS_ERR(ftbl)) {
+		if (!clk_is_match(cpu_clk[cpu], cpu_clk[cpu - 1]) && IS_ERR(ftbl)) {
 			dev_err(dev, "Failed to parse CPU%d's freq table\n",
 				cpu);
 			return PTR_ERR(ftbl);
 		}
 
 		/* Use previous CPU's table if it shares same clock */
-		if (cpu_clk[cpu] == cpu_clk[cpu - 1]) {
+		if (clk_is_match(cpu_clk[cpu], cpu_clk[cpu - 1])) {
 			if (!IS_ERR(ftbl)) {
 				dev_warn(dev, "Conflicting tables for CPU%d\n",
 					 cpu);

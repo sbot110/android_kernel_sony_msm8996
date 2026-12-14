@@ -670,7 +670,7 @@ static void do_msm_restart(enum reboot_mode reboot_mode, const char *cmd)
 
 static void do_msm_poweroff(void)
 {
-	pr_notice("Powering off the SoC\n");
+	pr_emerg("Powering off the SoC\n");
 
 	set_dload_mode(0);
 	scm_disable_sdi();

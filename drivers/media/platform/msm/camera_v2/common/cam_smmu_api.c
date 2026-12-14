@@ -546,9 +546,17 @@ static int cam_smmu_create_add_handle_in_table(char *name,
 {
 	int i;
 	int handle;
+	int uninit_cb = 0;
+
+	if (!iommu_cb_set.cb_info || !iommu_cb_set.cb_num)
+		return -EPROBE_DEFER;
 
 	/* create handle and add in the iommu hardware table */
 	for (i = 0; i < iommu_cb_set.cb_num; i++) {
+		if (!iommu_cb_set.cb_info[i].name) {
+			uninit_cb++;
+			continue;
+		}
 		if (!strcmp(iommu_cb_set.cb_info[i].name, name)) {
 			mutex_lock(&iommu_cb_set.cb_info[i].lock);
 			if (iommu_cb_set.cb_info[i].handle != HANDLE_INIT) {
@@ -576,6 +584,9 @@ static int cam_smmu_create_add_handle_in_table(char *name,
 			return 0;
 		}
 	}
+
+	if (uninit_cb)
+		return -EPROBE_DEFER;
 
 	/* if i == iommu_cb_set.cb_num */
 	pr_err("Error: Cannot find name %s or all handle exist!\n",
@@ -2093,10 +2104,15 @@ static int cam_smmu_setup_cb(struct cam_context_bank_info *cb,
 	}
 	/* create a virtual mapping */
 	cb->domain = iommu_get_domain_for_dev(cb->dev);
-	if (IS_ERR(cb->domain)) {
+	if (IS_ERR_OR_NULL(cb->domain)) {
 		pr_err("iommu get domain for dev: %s failed\n",
 			dev_name(cb->dev));
-		rc = -ENODEV;
+		rc = cb->domain ? PTR_ERR(cb->domain) : -EPROBE_DEFER;
+		cb->domain = NULL;
+		if (cb->scratch_buf_support) {
+			kfree(cb->scratch_map.bitmap);
+			cb->scratch_map.bitmap = NULL;
+		}
 		goto end;
 	}
 
@@ -2117,10 +2133,13 @@ static int cam_smmu_populate_sids(struct device *dev,
 	cnt /= 4;
 	rc = of_property_read_u32_index(dev->of_node, "iommu-cells", 0,
 		&iommu_cells_cnt);
-	if (rc < 0)
+	if (rc < 0) {
 		pr_err("invalid iommu-cells count : %d\n", rc);
+		iommu_cells_cnt = 1;
+	}
 	iommu_cells_cnt++;
-	for (i = 0, j = 0; i < cnt; i = i + iommu_cells_cnt, j++) {
+	for (i = 0, j = 0; i < cnt && j < CAM_SMMU_SID_MAX;
+	     i = i + iommu_cells_cnt, j++) {
 		rc = of_property_read_u32_index(dev->of_node,
 			"iommus", i + 1, &cb->sids[j]);
 		if (rc < 0)
@@ -2234,8 +2253,10 @@ static int cam_populate_smmu_context_banks(struct device *dev,
 		CDBG("getting Arm SMMU ctx : %s\n", cb->name);
 
 	rc = cam_smmu_setup_cb(cb, ctx);
-	if (rc < 0)
+	if (rc < 0) {
 		pr_err("Error: failed to setup cb : %s\n", cb->name);
+		goto cb_init_fail;
+	}
 
 	iommu_set_fault_handler(cb->domain,
 			cam_smmu_iommu_fault_handler,
@@ -2254,7 +2275,8 @@ static int cam_populate_smmu_context_banks(struct device *dev,
 	return rc;
 
 cb_init_fail:
-	iommu_cb_set.cb_info = NULL;
+	if (rc != -EPROBE_DEFER)
+		iommu_cb_set.cb_info = NULL;
 	return rc;
 }
 
@@ -2274,7 +2296,7 @@ static int cam_smmu_probe(struct platform_device *pdev)
 		rc = cam_populate_smmu_context_banks(dev, CAM_ARM_SMMU);
 		if (rc < 0) {
 			pr_err("Error: populating context banks\n");
-			return -ENOMEM;
+			return rc == -EPROBE_DEFER ? rc : -ENOMEM;
 		}
 		return rc;
 	}

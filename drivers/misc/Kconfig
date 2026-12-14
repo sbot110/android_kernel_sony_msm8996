@@ -691,3 +691,17 @@ config SONY_EXT_UIM_CTRL
 	default n
 	help
 	  A misc driver related to UIM selector/enabler
+
+config NFC_PN547
+	bool "NXP PN547 NFC Controller Driver"
+	depends on I2C
+	default n
+	help
+	  NXP PN547 Near Field Communication controller support.
+
+config NFC_PN547_PMC_CLK_REQ
+	bool "NXP PN547 PMC clock request support"
+	depends on NFC_PN547
+	default n
+	help
+	  Enable PMIC clock request handling for NXP PN547 NFC.

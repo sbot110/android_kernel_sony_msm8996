@@ -239,6 +239,8 @@ static inline void msm_pm_qos_add_request(void)
 static void msm_pm_qos_remove_request(void)
 {
 	pr_info("%s: remove request\n", __func__);
+	if (!atomic_cmpxchg(&qos_add_request_done, 1, 0))
+		return;
 	pm_qos_remove_request(&msm_v4l2_pm_qos_request);
 }
 
@@ -426,8 +428,8 @@ int msm_sd_register(struct msm_sd_subdev *msm_subdev)
 	if (WARN_ON(!msm_subdev))
 		return -EINVAL;
 
-	if (WARN_ON(!msm_v4l2_dev) || WARN_ON(!msm_v4l2_dev->dev))
-		return -EIO;
+	if (!msm_v4l2_dev || !msm_v4l2_dev->dev)
+		return -EPROBE_DEFER;
 
 	mutex_lock(&ordered_sd_mtx);
 	msm_add_sd_in_position(msm_subdev, &ordered_sd_list);
@@ -1334,6 +1336,12 @@ static int msm_probe(struct platform_device *pdev)
 	static struct dentry *cam_debugfs_root;
 	int rc = 0;
 
+	rc = cam_ahb_clk_init(pdev);
+	if (rc < 0) {
+		pr_err("%s: failed to register ahb clocks\n", __func__);
+		return rc;
+	}
+
 	msm_v4l2_dev = kzalloc(sizeof(*msm_v4l2_dev),
 		GFP_KERNEL);
 	if (WARN_ON(!msm_v4l2_dev)) {
@@ -1428,12 +1436,6 @@ static int msm_probe(struct platform_device *pdev)
 			pr_warn("NON-FATAL: failed to create logsync debugfs file\n");
 	}
 
-	rc = cam_ahb_clk_init(pdev);
-	if (rc < 0) {
-		pr_err("%s: failed to register ahb clocks\n", __func__);
-		goto v4l2_fail;
-	}
-
 	of_property_read_u32(pdev->dev.of_node,
 		"qcom,gpu-limit", &gpu_limit);
 
@@ -1455,6 +1457,7 @@ video_fail:
 	kfree(pvdev);
 pvdev_fail:
 	kzfree(msm_v4l2_dev);
+	msm_v4l2_dev = NULL;
 probe_end:
 	return rc;
 }

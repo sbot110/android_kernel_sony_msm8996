@@ -548,8 +548,8 @@ int msm_camera_get_regulator_info(struct platform_device *pdev,
 			tmp_reg[i].vdd =
 				devm_regulator_get(&pdev->dev, tmp_reg[i].name);
 			if (IS_ERR(tmp_reg[i].vdd)) {
-				rc = -EINVAL;
-				pr_err("Fail to get regulator :%d\n", i);
+				rc = PTR_ERR(tmp_reg[i].vdd);
+				pr_err("Fail to get regulator :%d (%d)\n", i, rc);
 				goto err1;
 			}
 		} else {
@@ -665,14 +665,15 @@ int msm_camera_regulator_set_mode(struct msm_cam_regulator *vdd_info,
 				rc = regulator_set_mode(tmp->vdd,
 					REGULATOR_MODE_NORMAL);
 				if (rc < 0) {
-					pr_err("regulator enable failed %d\n",
-						i);
+					if (rc != -ENOSYS && rc != -EINVAL)
+						pr_err("regulator enable failed %d\n",
+							i);
 					goto error;
 				}
 			} else {
 				rc = regulator_set_mode(tmp->vdd,
 					REGULATOR_MODE_NORMAL);
-				if (rc < 0)
+				if (rc < 0 && rc != -ENOSYS && rc != -EINVAL)
 					pr_err("regulator disable failed %d\n",
 							i);
 				goto error;
@@ -942,6 +943,10 @@ uint32_t msm_camera_register_bus_client(struct platform_device *pdev,
 			}
 			g_cv[id].dyn_vote = true;
 		}
+
+		rc = msm_bus_scale_client_init(&pdev->dev);
+		if (rc)
+			return rc;
 
 		pdata = msm_bus_cl_get_pdata(pdev);
 		if (!pdata) {

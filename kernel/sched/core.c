@@ -8640,6 +8640,31 @@ struct cgroup_subsys cpu_cgrp_subsys = {
 
 #endif	/* CONFIG_CGROUP_SCHED */
 
+DECLARE_PER_CPU(unsigned int, step54_last_irq);
+DECLARE_PER_CPU(int, step54_in_irq);
+DECLARE_PER_CPU(unsigned int, step54_last_ipi);
+DECLARE_PER_CPU(int, step54_in_ipi);
+
+void step54_report_cpu_state(int cpu, const char *tag)
+{
+	struct task_struct *p = READ_ONCE(cpu_curr(cpu));
+	unsigned int irq = READ_ONCE(per_cpu(step54_last_irq, cpu));
+	int in_irq = READ_ONCE(per_cpu(step54_in_irq, cpu));
+	unsigned int ipi = READ_ONCE(per_cpu(step54_last_ipi, cpu));
+	int in_ipi = READ_ONCE(per_cpu(step54_in_ipi, cpu));
+	struct irq_desc *desc = irq ? irq_to_desc(irq) : NULL;
+	struct irqaction *act = desc ? READ_ONCE(desc->action) : NULL;
+	const char *irq_name = (act && act->name) ? act->name : "?";
+
+	pr_emerg("step54: %s CPU%d: comm=%s pid=%d state=%ld preempt=0x%x in_irq=%d last_irq=%u(%s) in_ipi=%d last_ipi=%u\n",
+		 tag, cpu, p ? p->comm : "?", p ? task_pid_nr(p) : -1,
+		 p ? READ_ONCE(p->state) : -1L,
+		 p ? task_thread_info(p)->preempt_count : -1,
+		 in_irq, irq, irq_name, in_ipi, ipi);
+	if (p)
+		print_worker_info(KERN_EMERG, p);
+}
+
 void dump_cpu_task(int cpu)
 {
 	pr_info("Task dump for CPU %d:\n", cpu);

@@ -64,6 +64,15 @@
 			qcom,smd-edge = <1>;
 			qcom,remote-pid = <2>;
 		};
+
+		modem {
+			interrupts = <GIC_SPI 449 IRQ_TYPE_EDGE_RISING>;
+			label = "mpss";
+			mboxes = <&apcs_glb 12>;
+			mbox-names = "modem";
+			qcom,smd-edge = <0>;
+			qcom,remote-pid = <1>;
+		};
 	};
 
 	qcom,msm-adsp-loader {

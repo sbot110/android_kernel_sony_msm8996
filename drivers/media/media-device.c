@@ -30,6 +30,9 @@
 #include <media/media-device.h>
 #include <media/media-devnode.h>
 #include <media/media-entity.h>
+#ifdef CONFIG_MSMB_CAMERA
+#include <uapi/media/msmb_camera.h>
+#endif
 
 #ifdef CONFIG_MEDIA_CONTROLLER
 
@@ -141,6 +144,20 @@ static long media_device_enum_entities(struct media_device *mdev, void *arg)
 		else if (ent->function != MEDIA_ENT_F_IO_V4L)
 			entd->type = MEDIA_ENT_T_DEVNODE_UNKNOWN;
 	}
+
+#ifdef CONFIG_MSMB_CAMERA
+	/* Sony msm8996 camera blobs match entities via type + group_id */
+	if (ent->function >= MSM_CAMERA_SUBDEV_BASE &&
+	    ent->function <= MSM_CAMERA_SUBDEV_LASER_LED) {
+		entd->type = MEDIA_ENT_F_V4L2_SUBDEV_UNKNOWN;
+		entd->group_id = ent->function - MSM_CAMERA_SUBDEV_BASE;
+	} else if (ent->function == MEDIA_ENT_F_IO_V4L &&
+		   (!strcmp(mdev->model, MSM_CONFIGURATION_NAME) ||
+		    !strcmp(mdev->model, MSM_CAMERA_NAME))) {
+		entd->type = MEDIA_ENT_F_IO_V4L;
+		entd->group_id = 2;
+	}
+#endif
 
 	memcpy(&entd->raw, &ent->info, sizeof(ent->info));
 

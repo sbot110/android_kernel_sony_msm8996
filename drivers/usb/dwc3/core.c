@@ -1512,7 +1512,7 @@ static int dwc3_probe(struct platform_device *pdev)
 	if (IS_ERR(dwc->reset))
 		goto skip_clk_reset;
 
-	if (dev->of_node) {
+	if (dev->of_node && of_find_property(dev->of_node, "clocks", NULL)) {
 		dwc->num_clks = ARRAY_SIZE(dwc3_core_clks);
 
 		ret = clk_bulk_get(dev, dwc->num_clks, dwc->clks);

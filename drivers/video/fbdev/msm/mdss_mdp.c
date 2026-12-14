@@ -1814,8 +1814,9 @@ void mdss_mdp_clk_ctrl(int enable)
 	mutex_unlock(&mdp_clk_lock);
 }
 
-static inline int mdss_mdp_irq_clk_register(struct mdss_data_type *mdata,
-					    char *clk_name, int clk_idx)
+static inline int mdss_mdp_irq_clk_register_opt(struct mdss_data_type *mdata,
+						char *clk_name, int clk_idx,
+						bool optional)
 {
 	struct clk *tmp;
 
@@ -1826,12 +1827,21 @@ static inline int mdss_mdp_irq_clk_register(struct mdss_data_type *mdata,
 
 	tmp = devm_clk_get(&mdata->pdev->dev, clk_name);
 	if (IS_ERR(tmp)) {
-		pr_err("unable to get clk: %s\n", clk_name);
+		if (optional)
+			pr_debug("optional clk absent: %s\n", clk_name);
+		else
+			pr_err("unable to get clk: %s\n", clk_name);
 		return PTR_ERR(tmp);
 	}
 
 	mdata->mdp_clk[clk_idx] = tmp;
 	return 0;
+}
+
+static inline int mdss_mdp_irq_clk_register(struct mdss_data_type *mdata,
+					    char *clk_name, int clk_idx)
+{
+	return mdss_mdp_irq_clk_register_opt(mdata, clk_name, clk_idx, false);
 }
 
 #define SEC_DEVICE_MDSS		1
@@ -1842,7 +1852,8 @@ static void __mdss_restore_sec_cfg(struct mdss_data_type *mdata)
 	int scm_ret = 0;
 	//u64 scm_ret = 0;
 
-	if (test_bit(MDSS_CAPS_SCM_RESTORE_NOT_REQUIRED, mdata->mdss_caps_map))
+	if (!mdata->mdp_rev ||
+	    test_bit(MDSS_CAPS_SCM_RESTORE_NOT_REQUIRED, mdata->mdss_caps_map))
 		return;
 
 	pr_debug("restoring mdss secure config\n");
@@ -1914,7 +1925,7 @@ static int mdss_mdp_irq_clk_setup(struct mdss_data_type *mdata)
 		"gdsc-core");
 	if (IS_ERR_OR_NULL(mdata->core_gdsc)) {
 		mdata->core_gdsc = NULL;
-		pr_err("unable to get core gdsc regulator\n");
+		pr_debug("optional core gdsc regulator not present\n");
 	} else {
 		pr_debug("core gdsc regulator found\n");
 	}
@@ -1966,20 +1977,22 @@ static int mdss_mdp_irq_clk_setup(struct mdss_data_type *mdata)
 		return -EINVAL;
 
 	/* lut_clk is not present on all MDSS revisions */
-	mdss_mdp_irq_clk_register(mdata, "lut_clk", MDSS_CLK_MDP_LUT);
+	mdss_mdp_irq_clk_register_opt(mdata, "lut_clk", MDSS_CLK_MDP_LUT, true);
 
 	/* vsync_clk is optional for non-smart panels */
-	mdss_mdp_irq_clk_register(mdata, "vsync_clk", MDSS_CLK_MDP_VSYNC);
+	mdss_mdp_irq_clk_register_opt(mdata, "vsync_clk", MDSS_CLK_MDP_VSYNC,
+				      true);
 
 	/* this optional clock is needed for DDR memory access on few targets */
-	mdss_mdp_irq_clk_register(mdata, "bimc_clk", MDSS_CLK_BIMC);
+	mdss_mdp_irq_clk_register_opt(mdata, "bimc_clk", MDSS_CLK_BIMC, true);
 
 	/* this clk is not present on all MDSS revisions */
-	mdss_mdp_irq_clk_register(mdata, "mnoc_clk", MDSS_CLK_MNOC_AHB);
+	mdss_mdp_irq_clk_register_opt(mdata, "mnoc_clk", MDSS_CLK_MNOC_AHB,
+				      true);
 
 	/* this clk is not present on all MDSS revisions */
-	mdss_mdp_irq_clk_register(mdata, "throttle_bus_clk",
-				  MDSS_CLK_THROTTLE_AXI);
+	mdss_mdp_irq_clk_register_opt(mdata, "throttle_bus_clk",
+				      MDSS_CLK_THROTTLE_AXI, true);
 
 	/* Setting the default clock rate to the max supported.*/
 	mdss_mdp_set_clk_rate(mdata->max_mdp_clk_rate, false);

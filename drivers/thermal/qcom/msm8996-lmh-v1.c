@@ -10,6 +10,7 @@
  * The DT stays disabled until the complete gang/handoff has been qualified.
  */
 #include <linux/err.h>
+#include <linux/gfp.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/math64.h>
@@ -203,17 +204,24 @@ static int lmh_capabilities(void)
  * IOVA. Keep the source's32bit legacy-compatible physical extent explicitly
  * bounded and cache-maintained; no newer DCVSH/shm firmware ABI is assumed.
  */
+static void lmh_buffer_free(void *buffer, size_t size)
+{
+	if (buffer)
+		free_pages((unsigned long)buffer, get_order(PAGE_ALIGN(size)));
+}
+
 static void *lmh_buffer_alloc(size_t size)
 {
 	void *buffer;
 	phys_addr_t phys;
 
-	buffer = kzalloc(PAGE_ALIGN(size), GFP_KERNEL | GFP_DMA);
+	buffer = (void *)__get_free_pages(GFP_KERNEL | GFP_DMA32 | __GFP_ZERO,
+					  get_order(PAGE_ALIGN(size)));
 	if (!buffer)
 		return ERR_PTR(-ENOMEM);
 	phys = virt_to_phys(buffer);
 	if (phys > U32_MAX || size - 1 > U32_MAX - phys) {
-		kfree(buffer);
+		lmh_buffer_free(buffer, size);
 		return ERR_PTR(-ERANGE);
 	}
 	return buffer;
@@ -321,7 +329,7 @@ static int lmh_sensor_list(struct lmh_v1 *lmh)
 	if (!ret)
 		lmh->sensor_count = total;
 out:
-	kfree(packet);
+	lmh_buffer_free(packet, sizeof(*packet));
 	return ret;
 }
 
@@ -366,7 +374,7 @@ static int lmh_profile_list(struct lmh_v1 *lmh)
 	if (!ret)
 		lmh->profile_count = total;
 out:
-	kfree(packet);
+	lmh_buffer_free(packet, sizeof(*packet) * LMH_PACKET_COUNT);
 	return ret;
 }
 
@@ -425,7 +433,7 @@ static int lmh_intensity(struct lmh_v1 *lmh, bool *active)
 out:
 	/* A failed read does not publish zero and falsely clear a throttle. */
 	lmh->sensor_error = ret;
-	kfree(packet);
+	lmh_buffer_free(packet, sizeof(*packet));
 	return ret;
 }
 
@@ -649,22 +657,50 @@ static int lmh_probe(struct platform_device *pdev)
 	ret = lmh_sensor_list(lmh);
 	if (!ret)
 		ret = lmh_profile_list(lmh);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "LMHv1 sensor/profile query failed: %d\n", ret);
 		goto stop;
+	}
 	uv = regulator_get_voltage(lmh->s11);
-	ret = uv > 0 ? msm8996_lmh_baseline(&lmh->power, &lmh_io, lmh, uv) : uv ? uv : -ENODATA;
-	if (ret)
+	if (uv > 0) {
+		unsigned int mv = 0;
+		bool odcm = false;
+		bool want_odcm = (uv / 1000) > MSM8996_LMH_ODCM_THRESHOLD_MV;
+
+		ret = lmh_read_dpm(lmh, &mv);
+		if (!ret)
+			ret = lmh_read_odcm(lmh, &odcm);
+		if (!ret && (mv != uv / 1000 || odcm != want_odcm)) {
+			dev_info(dev,
+				 "LMHv1 syncing boot state dpm=%u->%d mV odcm=%u->%u\n",
+				 mv, uv / 1000, odcm, want_odcm);
+			ret = lmh_write_dpm(lmh, uv / 1000);
+			if (!ret)
+				ret = lmh_write_odcm(lmh, want_odcm);
+		}
+	}
+	if (!ret)
+		ret = uv > 0 ? msm8996_lmh_baseline(&lmh->power, &lmh_io, lmh, uv) :
+			       uv ? uv : -ENODATA;
+	if (ret) {
+		dev_err(dev, "LMHv1 baseline attach failed (uv=%d): %d\n",
+			uv, ret);
 		goto stop;
+	}
 	lmh->voltage.notifier_call = lmh_voltage_event;
 	ret = regulator_register_notifier(lmh->s11, &lmh->voltage);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "LMHv1 regulator notifier failed: %d\n", ret);
 		goto stop;
+	}
 	lmh->notifier_bound = true;
 	mutex_lock(&lmh->lock);
 	ret = lmh_intensity(lmh, &active);
 	mutex_unlock(&lmh->lock);
-	if (ret)
+	if (ret) {
+		dev_err(dev, "LMHv1 initial intensity failed: %d\n", ret);
 		goto stop;
+	}
 	lmh->online = true;
 	for (i = 0; i < lmh->sensor_count; i++) {
 		lmh->sensor[i].zone = thermal_zone_device_register(lmh->sensor[i].name,

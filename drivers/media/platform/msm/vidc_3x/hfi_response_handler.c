@@ -1566,7 +1566,9 @@ static int hfi_process_session_etb_done(u32 device_id,
 	data_done.input_done.status =
 		hfi_map_err_status(pkt->error_type);
 	is_sync_frame = pkt->rgData[0];
-	if (is_sync_frame == 1) {
+	if (is_sync_frame == 1 &&
+		pkt->size >
+		sizeof(struct hfi_msg_session_empty_buffer_done_packet)) {
 		if (pkt->size <
 			sizeof(struct hfi_msg_session_empty_buffer_done_packet)
 			+ sizeof(struct hfi_picture_type))

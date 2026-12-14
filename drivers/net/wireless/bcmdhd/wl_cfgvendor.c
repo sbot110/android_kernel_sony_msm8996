@@ -2132,12 +2132,65 @@ static int wl_cfgvendor_lstats_get_info(struct wiphy *wiphy,
 		return BCME_BADLEN;
 	}
 
-	err =  wl_cfgvendor_send_cmd_reply(wiphy, bcmcfg_to_prmry_ndev(cfg),
-		cfg->ioctl_buf,
-		total_len);
+	{
+		uint32 radio_dngl_len, radio_ext_len;
+		uint32 iface_fixed_len, peer_fixed_len, iface_dngl_len, ext_len;
+		struct sk_buff *skb;
+		u8 *ext_buf;
+		const u8 *dngl_buf = (const u8 *)cfg->ioctl_buf;
 
-	if (unlikely(err))
-		WL_ERR(("Vendor Command reply failed ret:%d \n", err));
+		radio_dngl_len = sizeof(wifi_radio_stat) - HEADER_SIZE -
+			sizeof(wifi_channel_stat) +
+			NUM_CHAN * sizeof(wifi_channel_stat);
+		iface_fixed_len = offsetof(wifi_iface_stat, peer_info);
+		peer_fixed_len = offsetof(wifi_peer_info, num_rate);
+		iface_dngl_len = total_len - radio_dngl_len;
+
+		/*
+		 * Userspace bcmdhd Wi-Fi HAL expects NL80211_ATTR_VENDOR_DATA
+		 * to wrap LSTATS_ATTRIBUTE_NUM_RADIO and
+		 * LSTATS_ATTRIBUTE_STATS_INFO with Android 64-bit
+		 * wifi_radio_stat (num_tx_levels + tx_time_per_levels) and
+		 * wifi_peer_info (bssload) layouts.
+		 */
+		radio_ext_len = radio_dngl_len + sizeof(u32) + sizeof(u64);
+		ext_len = radio_ext_len + iface_dngl_len + 8;
+
+		ext_buf = kzalloc(ext_len, GFP_KERNEL);
+		if (!ext_buf)
+			return -ENOMEM;
+
+		memcpy(ext_buf, dngl_buf, 12);
+		memcpy(ext_buf + 24, dngl_buf + 12, radio_dngl_len - 12);
+		memcpy(ext_buf + radio_ext_len, dngl_buf + radio_dngl_len,
+			iface_fixed_len + peer_fixed_len);
+		if (sizeof(wifi_interface_info) >= 72)
+			(ext_buf + radio_ext_len)[offsetof(wifi_iface_stat, info) + 69] = 100;
+		memcpy(ext_buf + radio_ext_len + iface_fixed_len + peer_fixed_len + 8,
+			dngl_buf + radio_dngl_len + iface_fixed_len + peer_fixed_len,
+			iface_dngl_len - iface_fixed_len - peer_fixed_len);
+
+		skb = cfg80211_vendor_cmd_alloc_reply_skb(wiphy,
+			nla_total_size(sizeof(u32)) + nla_total_size(ext_len));
+		if (unlikely(!skb)) {
+			kfree(ext_buf);
+			WL_ERR(("skb alloc failed\n"));
+			return -ENOMEM;
+		}
+
+		if (nla_put_u32(skb, LSTATS_ATTRIBUTE_NUM_RADIO, 1) ||
+		    nla_put(skb, LSTATS_ATTRIBUTE_STATS_INFO, ext_len, ext_buf)) {
+			kfree(ext_buf);
+			kfree_skb(skb);
+			WL_ERR(("nla_put failed\n"));
+			return -EMSGSIZE;
+		}
+
+		kfree(ext_buf);
+		err = cfg80211_vendor_cmd_reply(skb);
+		if (unlikely(err))
+			WL_ERR(("Vendor Command reply failed ret:%d\n", err));
+	}
 
 	return err;
 }

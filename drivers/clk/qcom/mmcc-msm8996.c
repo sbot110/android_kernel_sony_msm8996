@@ -1144,6 +1144,9 @@ static const struct freq_tbl ftbl_cpp_clk_src[] = {
 	F(100000000, P_GPLL0_DIV, 3, 0, 0),
 	F(200000000, P_GPLL0, 3, 0, 0),
 	F(320000000, P_MMPLL0, 2.5, 0, 0),
+#ifdef CONFIG_SONY_CAM_V4L2
+	F(384000000, P_MMPLL4, 2.5, 0, 0),
+#endif
 	F(480000000, P_MMPLL4, 2, 0, 0),
 	F(640000000, P_MMPLL4, 1.5, 0, 0),
 	{ }
@@ -2893,9 +2896,9 @@ static struct clk_branch fd_core_uar_clk = {
 };
 
 static struct clk_branch fd_ahb_clk = {
-	.halt_reg = 0x3ba74,
+	.halt_reg = 0x3b74,
 	.clkr = {
-		.enable_reg = 0x3ba74,
+		.enable_reg = 0x3b74,
 		.enable_mask = BIT(0),
 		.hw.init = &(struct clk_init_data){
 			.name = "fd_ahb_clk",
@@ -2970,7 +2973,7 @@ static struct gdsc venus_core0_gdsc = {
 	},
 	.parent = &venus_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
+	/* Keep SW control: vidc_3x enables GDSCs before video_subcore clocks. */
 };
 
 static struct gdsc venus_core1_gdsc = {
@@ -2982,7 +2985,6 @@ static struct gdsc venus_core1_gdsc = {
 	},
 	.parent = &venus_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
 };
 
 static struct gdsc camss_gdsc = {

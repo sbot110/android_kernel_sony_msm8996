@@ -9,6 +9,8 @@
  * been validated. Do not enable cpufreq, cpuidle or remove maxcpus=2 here.
  */
 
+#include <dt-bindings/msm/pm.h>
+
 &kryocc {
 	/* Sony sys_apcsaux_clk is GPLL0 main output divided by two. */
 	clocks = <&xo_board>, <&gcc GPLL0>;
@@ -287,7 +289,7 @@
 		clock-names = "xo", "aux";
 	};
 	sony_apcc_apm: apm@099e0000 {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-apm";
 		reg = <0x99e0000 0x1000 0x9820000 0x10000 0x6400050 0x8
 			0x6480050 0x8 0x9981068 0x8 0x9991068 0x8
@@ -297,7 +299,7 @@
 		qcom,clock-source-override;
 	};
 	sony_hmss_cpr: cpr3-ctrl@99e8000 {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,cpr3-msm8996-hmss-regulator";
 		reg = <0x99e8000 0x4000 0x74000 0x1000>;
 		reg-names = "cpr_ctrl", "fuse_base";
@@ -1165,7 +1167,7 @@
 		};
 	};
 	sony_apc0_mem_acc: apc0-pwrcl-mem-acc-regulator {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,mem-acc-regulator";
 		reg = <0x99e00c0 0x4>;
 		reg-names = "acc-sel-l1";
@@ -1177,7 +1179,7 @@
 		qcom,acc-sel-l1-bit-size = <0x2>;
 	};
 	sony_apc1_mem_acc: apc1-perfcl-mem-acc-regulator {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,mem-acc-regulator";
 		reg = <0x99e00c0 0x4>;
 		reg-names = "acc-sel-l1";
@@ -1189,7 +1191,7 @@
 		qcom,acc-sel-l1-bit-size = <0x2>;
 	};
 	sony_apcc_mem_acc: apcc-l3-mem-acc-regulator {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,mem-acc-regulator";
 		reg = <0x99e00c0 0x4>;
 		reg-names = "acc-sel-l1";
@@ -1201,7 +1203,7 @@
 		qcom,acc-sel-l1-bit-size = <0x1>;
 	};
 	sony_kryo0: regulator@99a2000 {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,kryo-regulator";
 		regulator-name = "kryo0";
 		reg = <0x99a2000 0x1000 0x99e0000 0x1000 0x9820000 0x1000>;
@@ -1225,7 +1227,7 @@
 		};
 	};
 	sony_kryo1: regulator@99d2000 {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,kryo-regulator";
 		regulator-name = "kryo1";
 		reg = <0x99d2000 0x1000 0x99e0000 0x1000 0x9820000 0x1000>;
@@ -1249,7 +1251,7 @@
 		};
 	};
 	sony_apcc_spm: qcom,spm@9a10000 {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,spm-v2";
 		#address-cells = <0x1>;
 		#size-cells = <0x1>;
@@ -1267,7 +1269,7 @@
 
 &{/soc/qcom,spmi@400f000/pmic@1} {
 	sony_pm8994_s11: spm-regulator@3200 {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,spm-regulator";
 		reg = <0x3200>;
 		regulator-name = "pm8994_s11";
@@ -1292,3 +1294,220 @@
 &pm8994_s9 { status = "disabled"; };
 &pm8994_s10 { status = "disabled"; };
 &pm8994_s11 { status = "disabled"; };
+
+&soc {
+	sony_lmh: qcom,lmh {
+		compatible = "qcom,lmh_v1";
+		reg = <0x09950804 0x4>,
+		      <0x09981030 0x4>,
+		      <0x09991030 0x4>,
+		      <0x099a1028 0x4>,
+		      <0x099b1030 0x4>,
+		      <0x099c1030 0x4>,
+		      <0x099d1028 0x4>;
+		reg-names = "dpm", "odcm-cpu0", "odcm-cpu1", "odcm-l2-0",
+			    "odcm-cpu2", "odcm-cpu3", "odcm-l2-1";
+		interrupts = <0 23 4>;
+		vdd-apss-supply = <&sony_pm8994_s11>;
+		qcom,lmh-odcm-disable-threshold-mA = <850>;
+	};
+};
+
+/ {
+	msm_cpufreq: qcom,msm-cpufreq {
+		compatible = "qcom,msm-cpufreq";
+		clock-names = "l2_clk", "cpu0_clk", "cpu1_clk", "cpu2_clk",
+			      "cpu3_clk";
+		clocks = <&sony_cbfcc 0>,
+			 <&kryocc 0>,
+			 <&kryocc 0>,
+			 <&kryocc 1>,
+			 <&kryocc 1>;
+
+		qcom,governor-per-policy;
+
+		qcom,cpufreq-table-0 =
+			<  307200 >,
+			<  422400 >,
+			<  480000 >,
+			<  556800 >,
+			<  652800 >,
+			<  729600 >,
+			<  844800 >,
+			<  960000 >,
+			< 1036800 >,
+			< 1113600 >,
+			< 1190400 >,
+			< 1228800 >,
+			< 1324800 >,
+			< 1401600 >,
+			< 1478400 >,
+			< 1593600 >;
+
+		qcom,cpufreq-table-2 =
+			<  307200 >,
+			<  403200 >,
+			<  480000 >,
+			<  556800 >,
+			<  652800 >,
+			<  729600 >,
+			<  806400 >,
+			<  883200 >,
+			<  940800 >,
+			< 1036800 >,
+			< 1113600 >,
+			< 1190400 >,
+			< 1248000 >,
+			< 1324800 >,
+			< 1401600 >,
+			< 1478400 >,
+			< 1555200 >,
+			< 1632000 >,
+			< 1708800 >,
+			< 1785600 >,
+			< 1824000 >,
+			< 1920000 >,
+			< 1996800 >,
+			< 2073600 >,
+			< 2150400 >;
+	};
+};
+
+&soc {
+	qcom,lpm-levels {
+		compatible = "qcom,lpm-levels";
+		qcom,keep-psci-suspend;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		qcom,pm-cluster@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			label = "system";
+			qcom,psci-mode-shift = <8>;
+			qcom,psci-mode-mask = <0xff>;
+
+			qcom,pm-cluster-level@0 {
+				reg = <0>;
+				label = "system-wfi";
+				qcom,psci-mode = <0>;
+				qcom,entry-latency-us = <50>;
+				qcom,exit-latency-us = <50>;
+				qcom,min-residency-us = <120>;
+			};
+
+			qcom,pm-cluster@0 {
+				reg = <0>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				label = "pwr";
+				qcom,cpu = <&CPU0 &CPU1>;
+				qcom,psci-mode-shift = <4>;
+				qcom,psci-mode-mask = <0xf>;
+
+				qcom,pm-cluster-level@0 {
+					reg = <0>;
+					label = "pwr-l2-wfi";
+					qcom,psci-mode = <1>;
+					qcom,entry-latency-us = <20>;
+					qcom,exit-latency-us = <20>;
+					qcom,min-residency-us = <85>;
+				};
+
+				qcom,pm-cpu {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					qcom,cpu = <&CPU0 &CPU1>;
+					qcom,psci-mode-shift = <0>;
+					qcom,psci-mode-mask = <0xf>;
+
+					qcom,pm-cpu-level@0 {
+						reg = <0>;
+						label = "wfi";
+						qcom,psci-cpu-mode = <1>;
+						qcom,entry-latency-us = <20>;
+						qcom,exit-latency-us = <20>;
+						qcom,min-residency-us = <60>;
+					};
+
+					qcom,pm-cpu-level@1 {
+						reg = <1>;
+						label = "fpc-def";
+						qcom,psci-cpu-mode = <4>;
+						qcom,entry-latency-us = <40>;
+						qcom,exit-latency-us = <40>;
+						qcom,min-residency-us = <545>;
+						qcom,hyp-psci;
+					};
+
+					qcom,pm-cpu-level@2 {
+						reg = <2>;
+						label = "fpc";
+						qcom,psci-cpu-mode = <4>;
+						qcom,entry-latency-us = <80>;
+						qcom,exit-latency-us = <80>;
+						qcom,min-residency-us = <11499>;
+						qcom,reset-level = <LPM_RESET_LVL_PC>;
+					};
+				};
+			};
+
+			qcom,pm-cluster@1 {
+				reg = <1>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				label = "perf";
+				qcom,cpu = <&CPU2 &CPU3>;
+				qcom,psci-mode-shift = <4>;
+				qcom,psci-mode-mask = <0xf>;
+
+				qcom,pm-cluster-level@0 {
+					reg = <0>;
+					label = "perf-l2-wfi";
+					qcom,psci-mode = <1>;
+					qcom,entry-latency-us = <20>;
+					qcom,exit-latency-us = <20>;
+					qcom,min-residency-us = <85>;
+				};
+
+				qcom,pm-cpu {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					qcom,cpu = <&CPU2 &CPU3>;
+					qcom,psci-mode-shift = <0>;
+					qcom,psci-mode-mask = <0xf>;
+
+					qcom,pm-cpu-level@0 {
+						reg = <0>;
+						label = "wfi";
+						qcom,psci-cpu-mode = <1>;
+						qcom,entry-latency-us = <25>;
+						qcom,exit-latency-us = <25>;
+						qcom,min-residency-us = <60>;
+					};
+
+					qcom,pm-cpu-level@1 {
+						reg = <1>;
+						label = "fpc-def";
+						qcom,psci-cpu-mode = <4>;
+						qcom,entry-latency-us = <40>;
+						qcom,exit-latency-us = <40>;
+						qcom,min-residency-us = <545>;
+						qcom,hyp-psci;
+					};
+
+					qcom,pm-cpu-level@2 {
+						reg = <2>;
+						label = "fpc";
+						qcom,psci-cpu-mode = <4>;
+						qcom,entry-latency-us = <80>;
+						qcom,exit-latency-us = <80>;
+						qcom,min-residency-us = <11499>;
+						qcom,reset-level = <LPM_RESET_LVL_PC>;
+					};
+				};
+			};
+		};
+	};
+};

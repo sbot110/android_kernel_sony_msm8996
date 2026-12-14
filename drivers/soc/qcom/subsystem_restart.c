@@ -840,6 +840,8 @@ static int subsys_start(struct subsys_device *subsys)
 
 	reinit_completion(&subsys->err_ready);
 	ret = subsys->desc->powerup(subsys->desc);
+	if (!strcmp(subsys->desc->name, "modem"))
+		pr_debug("step65_mss: powerup returned %d\n", ret);
 	if (ret) {
 		notify_each_subsys_device(&subsys, 1, SUBSYS_POWERUP_FAILURE,
 									NULL);
@@ -852,7 +854,11 @@ static int subsys_start(struct subsys_device *subsys)
 		return 0;
 	}
 	pil_ipc("[%s]: before wait_for_err_ready\n", subsys->desc->name);
+	if (!strcmp(subsys->desc->name, "modem"))
+		pr_debug("step65_mss: waiting err_ready\n");
 	ret = wait_for_err_ready(subsys);
+	if (!strcmp(subsys->desc->name, "modem"))
+		pr_debug("step65_mss: wait_for_err_ready returned %d\n", ret);
 	if (ret) {
 		/* pil-boot succeeded but we need to shutdown
 		 * the device because error ready timed out.
@@ -865,8 +871,12 @@ static int subsys_start(struct subsys_device *subsys)
 	}
 	subsys_set_state(subsys, SUBSYS_ONLINE);
 
+	if (!strcmp(subsys->desc->name, "modem"))
+		pr_debug("step65_mss: sending SUBSYS_AFTER_POWERUP\n");
 	notify_each_subsys_device(&subsys, 1, SUBSYS_AFTER_POWERUP,
 								NULL);
+	if (!strcmp(subsys->desc->name, "modem"))
+		pr_debug("step65_mss: SUBSYS_AFTER_POWERUP done\n");
 	pil_ipc("[%s]: exit\n", subsys->desc->name);
 	return ret;
 }

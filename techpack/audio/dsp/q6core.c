@@ -586,9 +586,13 @@ static int q6core_send_get_avcs_fwk_ver_cmd(void)
 		 * Pass in the negated value so adsp_err_get_err_str returns
 		 * the correct string.
 		 */
-		pr_err("%s: DSP returned error[%s]\n", __func__,
-		       adsp_err_get_err_str(-q6core_lcl.adsp_status));
-		ret = adsp_err_get_lnx_err_code(q6core_lcl.adsp_status);
+		ret = adsp_err_get_lnx_err_code(-q6core_lcl.adsp_status);
+		if (ret != -EOPNOTSUPP)
+			pr_err("%s: DSP returned error[%s]\n", __func__,
+			       adsp_err_get_err_str(-q6core_lcl.adsp_status));
+		else
+			pr_debug("%s: DSP returned error[%s]\n", __func__,
+				 adsp_err_get_err_str(-q6core_lcl.adsp_status));
 		goto done;
 	}
 
@@ -732,7 +736,9 @@ int q6core_get_avcs_api_version_per_service(uint32_t service_id)
 
 	ret = q6core_get_avcs_fwk_version();
 	if (ret < 0) {
-		pr_err("%s: failure in getting AVCS version\n", __func__);
+		if (ret != -EOPNOTSUPP)
+			pr_err("%s: failure in getting AVCS version\n",
+			       __func__);
 		return ret;
 	}
 

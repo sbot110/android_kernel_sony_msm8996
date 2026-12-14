@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Sony Xperia X Performance (dora) / MSM8996 SLPI, SSC, and DSPS SMD support.
+ * Uses Sony 4.14 PIL-TZ/SSC/LDOA26 parameters adapted to Linux 4.19 bindings.
+ */
+#include <dt-bindings/clock/qcom,rpmcc.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+&{/rpm-glink/rpm_requests} {
+	dora_rpm_ssc_cx: rpm-regulator-ldoa26 {
+		compatible = "qcom,msm8996-rpm-corner-resource";
+		qcom,rpm = <&{/rpm-glink/rpm_requests}>;
+		qcom,resource-name = "ldoa";
+		qcom,resource-id = <26>;
+		status = "okay";
+
+		pm8994_l26_corner: regulator-l26-corner {
+			compatible = "qcom,rpm-smd-regulator";
+			regulator-name = "pm8994_l26_corner";
+			qcom,set = <3>;
+			regulator-min-microvolt = <1>;
+			regulator-max-microvolt = <7>;
+			qcom,use-voltage-corner;
+		};
+	};
+};
+
+/* L26 uses typed corn/swen votes via dora_rpm_ssc_cx; avoid dual LDOA26 owner. */
+&pm8994_l26 {
+	status = "disabled";
+};
+
+&{/rpm-glink/rpm_requests/pm8994-regulators} {
+	pm8994_lvs2: lvs2 {};
+};
+
+&soc {
+	pil_slpi: qcom,ssc@1c00000 {
+		compatible = "qcom,pil-tz-generic";
+		reg = <0x1c00000 0x4000>;
+
+		vdd_cx-supply = <&pm8994_l26_corner>;
+		vdd_px-supply = <&pm8994_lvs2>;
+		qcom,vdd_cx-uV-uA = <5 0>;
+		qcom,proxy-reg-names = "vdd_cx", "vdd_px";
+		qcom,keep-proxy-regs-on;
+
+		clocks = <&xo_board>,
+			 <&rpmcc RPM_SMD_AGGR2_NOC_CLK>;
+		clock-names = "xo", "aggre2";
+		qcom,proxy-clock-names = "xo", "aggre2";
+
+		qcom,pas-id = <12>;
+		qcom,proxy-timeout-ms = <10000>;
+		qcom,smem-id = <424>;
+		qcom,sysmon-id = <3>;
+		qcom,ssctl-instance-id = <0x16>;
+		qcom,firmware-name = "slpi";
+		qcom,edge = "dsps";
+		memory-region = <&slpi_region>;
+
+		interrupts-extended = <&intc GIC_SPI 390 IRQ_TYPE_EDGE_RISING>,
+				      <&slpi_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
+				      <&slpi_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
+				      <&slpi_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
+				      <&slpi_smp2p_in 3 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "qcom,wdog",
+				  "qcom,err-fatal",
+				  "qcom,err-ready",
+				  "qcom,proxy-unvote",
+				  "qcom,stop-ack";
+
+		qcom,smem-states = <&slpi_smp2p_out 0>;
+		qcom,smem-state-names = "qcom,force-stop";
+		status = "okay";
+	};
+
+	ssc_sensors: qcom,msm-ssc-sensors {
+		compatible = "qcom,msm-ssc-sensors";
+		qcom,firmware-name = "slpi";
+		status = "okay";
+	};
+};
+
+&{/soc/smd} {
+	dsps {
+		interrupts = <GIC_SPI 176 IRQ_TYPE_EDGE_RISING>;
+		label = "dsps";
+		mboxes = <&apcs_glb 25>;
+		mbox-names = "dsps";
+		qcom,smd-edge = <3>;
+		qcom,remote-pid = <3>;
+	};
+};

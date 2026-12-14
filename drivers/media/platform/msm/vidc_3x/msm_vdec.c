@@ -1052,8 +1052,21 @@ int msm_vdec_qbuf(struct msm_vidc_inst *inst, struct v4l2_buffer *b)
 	rc = vb2_qbuf(&q->vb2_bufq, b);
 	mutex_unlock(&q->lock);
 
-	if (rc)
-		dprintk(VIDC_ERR, "Failed to qbuf, %d\n", rc);
+	if (rc) {
+		struct vb2_buffer *vb = (b->index < q->vb2_bufq.num_buffers) ?
+			q->vb2_bufq.bufs[b->index] : NULL;
+		dprintk(VIDC_ERR,
+			"Failed to qbuf, %d (type=%d idx=%u/%u mem=%u/%u blen=%u nplanes=%u state=%d p0=%u/%u p1=%u/%u)\n",
+			rc, b->type, b->index, q->vb2_bufq.num_buffers,
+			b->memory, q->vb2_bufq.memory, b->length,
+			vb ? vb->num_planes : 0, vb ? vb->state : -1,
+			(V4L2_TYPE_IS_MULTIPLANAR(b->type) && b->m.planes && b->length > 0) ?
+				b->m.planes[0].length : b->length,
+			(vb && vb->num_planes > 0) ? vb->planes[0].min_length : 0,
+			(V4L2_TYPE_IS_MULTIPLANAR(b->type) && b->m.planes && b->length > 1) ?
+				b->m.planes[1].length : 0,
+			(vb && vb->num_planes > 1) ? vb->planes[1].min_length : 0);
+	}
 	return rc;
 }
 

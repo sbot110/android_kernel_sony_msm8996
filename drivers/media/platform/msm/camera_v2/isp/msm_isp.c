@@ -515,12 +515,12 @@ static int vfe_set_common_data(struct platform_device *pdev)
 	sd = (struct v4l2_subdev *)platform_get_drvdata(pdev);
 	if (!sd) {
 		pr_err("%s: Error! Cannot find subdev\n", __func__);
-		return -EPERM;
+		return -EPROBE_DEFER;
 	}
 	vfe_dev = (struct vfe_device *)v4l2_get_subdevdata(sd);
 	if (!vfe_dev) {
 		pr_err("%s: Error! Cannot find vfe_dev\n", __func__);
-		return -EPERM;
+		return -EPROBE_DEFER;
 	}
 
 	vfe_dev->common_data = (struct msm_vfe_common_dev_data *)
@@ -610,6 +610,10 @@ static int vfe_probe(struct platform_device *pdev)
 	return rc;
 
 probe_fail2:
+	for (i = 0; i < vfe_parent_dev->num_hw_sd; i++) {
+		if (vfe_parent_dev->child_list[i])
+			vfe_parent_dev->child_list[i]->dev.platform_data = NULL;
+	}
 	kfree(vfe_parent_dev->common_sd);
 probe_fail1:
 	kfree(vfe_parent_dev);
@@ -684,7 +688,6 @@ int vfe_hw_probe(struct platform_device *pdev)
 	rc = vfe_dev->hw_info->vfe_ops.platform_ops.get_platform_data(vfe_dev);
 	if (rc < 0) {
 		pr_err("%s: failed to get platform resources\n", __func__);
-		rc = -ENOMEM;
 		goto probe_fail3;
 	}
 

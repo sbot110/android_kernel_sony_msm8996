@@ -167,6 +167,10 @@ int cam_ahb_clk_init(struct platform_device *pdev)
 		.usecase = data.usecases,
 	};
 
+	rc = msm_bus_scale_client_init(&pdev->dev);
+	if (rc)
+		goto err5;
+
 	data.ahb_client =
 		msm_bus_scale_register_client(data.pbus_data);
 	if (!data.ahb_client) {
@@ -281,7 +285,7 @@ int cam_config_ahb_clk(struct device *dev, unsigned long freq,
 
 	if (data.probe_done != TRUE) {
 		pr_err("ahb init is not done yet\n");
-		return -EINVAL;
+		return -EPROBE_DEFER;
 	}
 
 	CDBG("dbg: id :%u, vote : 0x%x\n", id, vote);

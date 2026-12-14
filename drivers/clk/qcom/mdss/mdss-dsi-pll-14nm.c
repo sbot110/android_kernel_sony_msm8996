@@ -69,12 +69,22 @@ static int msm8996_register_mmcc_parents(struct platform_device *pdev,
 	return 0;
 }
 
-static struct regmap_config dsi_pll_14nm_config = {
-	.reg_bits	= 32,
-	.reg_stride	= 4,
-	.val_bits	= 32,
-	.max_register = 0x588,
-};
+#define DSI_PLL_14NM_REGMAP_CONFIG(_name) { \
+	.name		= _name, \
+	.reg_bits	= 32, \
+	.reg_stride	= 4, \
+	.val_bits	= 32, \
+	.max_register	= 0x588, \
+}
+
+static const struct regmap_config dsi_pll_14nm_post_n1_cfg =
+	DSI_PLL_14NM_REGMAP_CONFIG("post_n1_div");
+static const struct regmap_config dsi_pll_14nm_n2_cfg =
+	DSI_PLL_14NM_REGMAP_CONFIG("n2_div");
+static const struct regmap_config dsi_pll_14nm_shadow_n2_cfg =
+	DSI_PLL_14NM_REGMAP_CONFIG("shadow_n2_div");
+static const struct regmap_config dsi_pll_14nm_mux_cfg =
+	DSI_PLL_14NM_REGMAP_CONFIG("dsi_mux");
 
 static struct regmap_bus post_n1_div_regmap_bus = {
 	.reg_write = post_n1_div_set_div,
@@ -587,20 +597,20 @@ int dsi_pll_clock_register_14nm(struct platform_device *pdev,
 	/* Set client data to mux, div and vco clocks.  */
 	if (pll_res->index == DSI_PLL_1) {
 		regmap = devm_regmap_init(&pdev->dev, &post_n1_div_regmap_bus,
-					pll_res, &dsi_pll_14nm_config);
+					pll_res, &dsi_pll_14nm_post_n1_cfg);
 		dsi1pll_post_n1_div_clk.clkr.regmap = regmap;
 		dsi1pll_shadow_post_n1_div_clk.clkr.regmap = regmap;
 
 		regmap = devm_regmap_init(&pdev->dev, &n2_div_regmap_bus,
-				pll_res, &dsi_pll_14nm_config);
+				pll_res, &dsi_pll_14nm_n2_cfg);
 		dsi1pll_n2_div_clk.clkr.regmap = regmap;
 
 		regmap = devm_regmap_init(&pdev->dev, &shadow_n2_div_regmap_bus,
-				pll_res, &dsi_pll_14nm_config);
+				pll_res, &dsi_pll_14nm_shadow_n2_cfg);
 		dsi1pll_shadow_n2_div_clk.clkr.regmap = regmap;
 
 		regmap = devm_regmap_init(&pdev->dev, &dsi_mux_regmap_bus,
-				pll_res, &dsi_pll_14nm_config);
+				pll_res, &dsi_pll_14nm_mux_cfg);
 		dsi1pll_byte_clk_mux.clkr.regmap = regmap;
 		dsi1pll_pixel_clk_mux.clkr.regmap = regmap;
 
@@ -625,20 +635,20 @@ int dsi_pll_clock_register_14nm(struct platform_device *pdev,
 
 	} else {
 		regmap = devm_regmap_init(&pdev->dev, &post_n1_div_regmap_bus,
-					pll_res, &dsi_pll_14nm_config);
+					pll_res, &dsi_pll_14nm_post_n1_cfg);
 		dsi0pll_post_n1_div_clk.clkr.regmap = regmap;
 		dsi0pll_shadow_post_n1_div_clk.clkr.regmap = regmap;
 
 		regmap = devm_regmap_init(&pdev->dev, &n2_div_regmap_bus,
-				pll_res, &dsi_pll_14nm_config);
+				pll_res, &dsi_pll_14nm_n2_cfg);
 		dsi0pll_n2_div_clk.clkr.regmap = regmap;
 
 		regmap = devm_regmap_init(&pdev->dev, &shadow_n2_div_regmap_bus,
-				pll_res, &dsi_pll_14nm_config);
+				pll_res, &dsi_pll_14nm_shadow_n2_cfg);
 		dsi0pll_shadow_n2_div_clk.clkr.regmap = regmap;
 
 		regmap = devm_regmap_init(&pdev->dev, &dsi_mux_regmap_bus,
-				pll_res, &dsi_pll_14nm_config);
+				pll_res, &dsi_pll_14nm_mux_cfg);
 		dsi0pll_byte_clk_mux.clkr.regmap = regmap;
 		dsi0pll_pixel_clk_mux.clkr.regmap = regmap;
 

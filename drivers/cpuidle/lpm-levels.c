@@ -30,6 +30,7 @@
 #include <linux/regulator/machine.h>
 #include <linux/sched/clock.h>
 #include <linux/sched/stat.h>
+#include <linux/arm-smccc.h>
 #include <soc/qcom/pm.h>
 #include <soc/qcom/event_timer.h>
 #include <soc/qcom/lpm_levels.h>
@@ -1372,6 +1373,17 @@ static bool psci_enter_sleep(struct lpm_cpu *cpu, int idx, bool from_idle)
 			return success;
 	}
 
+	if (from_idle && cpu->levels[idx].hyp_psci) {
+		struct arm_smccc_res res;
+
+		stop_critical_timings();
+		arm_smccc_smc(0xC4000021, 0, 0, 0, 0, 0, 0, 0, &res);
+		start_critical_timings();
+		if (cpu->levels[idx].use_bc_timer)
+			tick_broadcast_exit();
+		return true;
+	}
+
 	state_id = get_cluster_id(cpu->parent, &affinity_level, from_idle);
 	power_state = PSCI_POWER_STATE(cpu->levels[idx].is_reset);
 	affinity_level = PSCI_AFFINITY_LEVEL(affinity_level);
@@ -1797,8 +1809,10 @@ static int lpm_probe(struct platform_device *pdev)
 	 * core.  BUG in existing code but no known issues possibly because of
 	 * how late lpm_levels gets initialized.
 	 */
-	suspend_set_ops(&lpm_suspend_ops);
-	s2idle_set_ops(&lpm_s2idle_ops);
+	if (!of_property_read_bool(pdev->dev.of_node, "qcom,keep-psci-suspend")) {
+		suspend_set_ops(&lpm_suspend_ops);
+		s2idle_set_ops(&lpm_s2idle_ops);
+	}
 	hrtimer_init(&lpm_hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	for_each_possible_cpu(cpu) {
 		cpu_histtimer = &per_cpu(histtimer, cpu);

@@ -37,12 +37,13 @@
 	aliases {
 		/* Sony 4.4 serial0 is BLSP2 DM1, not DM2 at 0x075b1000. */
 		serial0 = &blsp2_uart1;
+		uart0 = &blsp1_uart1;
 	};
 
 	chosen {
 		stdout-path = "serial0";
-		/* Retain the upstream Tone bring-up CPU limit until on-device tests. */
-		bootargs = "maxcpus=2";
+		/* Enable all four Kryo cores on Dora. */
+		bootargs = "maxcpus=4";
 	};
 
 	reserved-memory {
@@ -72,11 +73,13 @@
 		};
 
 		slpi_region: memory@90500000 {
+			compatible = "removed-dma-pool";
 			reg = <0 0x90500000 0 0xa00000>;
 			no-map;
 		};
 
 		venus_region: memory@90f00000 {
+			compatible = "removed-dma-pool";
 			reg = <0 0x90f00000 0 0x500000>;
 			no-map;
 		};
@@ -136,6 +139,41 @@
 	ldo_vibrator {
 		compatible = "ldo-vibrator";
 		gpios = <&pmi8994_gpios 1 1>;
+	};
+
+	bu520x1nvx {
+		compatible = "rohm,bu520x1nvx";
+		pinctrl-names = "tlmm_bu520x1nvx_active", "tlmm_bu520x1nvx_suspend";
+		pinctrl-0 = <&hall_int_default>;
+		pinctrl-1 = <&hall_int_default>;
+
+		acc_cover {
+			label = "lid";
+			gpios = <&msmgpio 78 0x1>;
+			lid-pin = <1>;
+			open-debounce-interval = <120>;
+			close-debounce-interval = <300>;
+		};
+	};
+
+	bluesleep {
+		compatible = "qcom,bluesleep";
+		bt_host_wake = <&msmgpio 82 0x00>;
+		bt_ext_wake = <&msmgpio 81 0x00>;
+		interrupt-parent = <&msmgpio>;
+		interrupts = <82 0>;
+		interrupt-names = "host_wake";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&bt_host_wake_active &bt_dev_wake>;
+		pinctrl-1 = <&bt_host_wake_sleep &bt_dev_wake>;
+	};
+
+	bcm43xx {
+		compatible = "bcm,bcm43xx";
+		bcm,reg-on-gpio = <&msmgpio 83 0x00>;
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&bt_reg_on>;
+		pinctrl-1 = <&bt_reg_on>;
 	};
 
 	gpio_keys {
@@ -947,6 +985,134 @@
 		drive-strength = <2>;
 		bias-pull-down;
 	};
+
+	bt_uart_tx: bt-uart-tx {
+		pins = "gpio41";
+		function = "blsp_uart2";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	bt_uart_rx: bt-uart-rx {
+		pins = "gpio42";
+		function = "blsp_uart2";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	bt_uart_cts: bt-uart-cts {
+		pins = "gpio43";
+		function = "blsp_uart2";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	bt_uart_rts_active: bt-uart-rts-active {
+		pins = "gpio44";
+		function = "blsp_uart2";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	bt_uart_rts_sleep: bt-uart-rts-sleep {
+		pins = "gpio44";
+		function = "blsp_uart2";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
+	bt_dev_wake: bt-dev-wake {
+		pins = "gpio81";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+
+	bt_host_wake_active: bt-host-wake-active {
+		pins = "gpio82";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	bt_host_wake_sleep: bt-host-wake-sleep {
+		pins = "gpio82";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	bt_reg_on: bt-reg-on {
+		pins = "gpio83";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+
+	hall_int_default: hall-int-default {
+		pins = "gpio78";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	nfc_int_active: nfc-int-active {
+		pins = "gpio9";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	nfc_dwld_active: nfc-dwld-active {
+		pins = "gpio12";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-low;
+	};
+};
+
+&blsp1_uart1 {
+	compatible = "qcom,msm-hsuart-v14";
+	reg = <0x07570000 0x1000>,
+	      <0x07544000 0x2b000>;
+	reg-names = "core_mem", "bam_mem";
+	interrupts = <GIC_SPI 108 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 238 IRQ_TYPE_LEVEL_HIGH>;
+	interrupt-names = "core_irq", "bam_irq";
+	qcom,bam-tx-ep-pipe-index = <2>;
+	qcom,bam-rx-ep-pipe-index = <3>;
+	qcom,master-id = <86>;
+	clock-names = "core_clk", "iface_clk";
+	pinctrl-names = "default", "sleep";
+	pinctrl-0 = <&bt_uart_tx &bt_uart_rx &bt_uart_cts &bt_uart_rts_active>;
+	pinctrl-1 = <&bt_uart_tx &bt_uart_rx &bt_uart_cts &bt_uart_rts_sleep>;
+	status = "okay";
+};
+
+&blsp2_i2c1 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	nfc@28 {
+		compatible = "nxp,pn547";
+		reg = <0x28>;
+		interrupt-parent = <&msmgpio>;
+		interrupts = <9 0x1>;
+		nxp,irq_gpio = <&msmgpio 9 0x00>;
+		nxp,dwld_en = <&msmgpio 12 0x00>;
+		nxp,ven = <&pm8994_gpios 7 0x01>;
+		qcom,clk-src = "BBCLK2";
+		qcom,clk-gpio = <&pm8994_gpios 10 0x00>;
+		clocks = <&rpmcc RPM_SMD_BB_CLK2_PIN>;
+		clock-names = "nfc_clk";
+		pinctrl-names = "pn547-active", "pn547-inactive";
+		pinctrl-0 = <&nfc_int_active &nfc_dwld_active>;
+		pinctrl-1 = <&nfc_int_active &nfc_dwld_active>;
+	};
 };
 
 /* USB peripheral bring-up; USB-C/charger/OTG policy still needs vendor porting. */
@@ -1132,6 +1298,7 @@
 		qcom,vdd_pll = <1800000>;
 		qcom,firmware-name = "modem";
 		qcom,pil-self-auth;
+		qcom,smem-id = <421>;
 		qcom,sysmon-id = <0>;
 		qcom,ssctl-instance-id = <0x12>;
 		qcom,override-acc;
@@ -1306,6 +1473,33 @@
 			qcom,ramp-step-ms = <100>;
 			qcom,duty-pcts = [00 0E 1C 2A 38 46 54 64];
 			qcom,use-blink;
+		};
+	};
+};
+
+&{/} {
+	qcom,memshare {
+		compatible = "qcom,memshare";
+
+		qcom,client_1 {
+			compatible = "qcom,memshare-peripheral";
+			qcom,peripheral-size = <0x200000>;
+			qcom,client-id = <0>;
+			label = "modem";
+		};
+
+		qcom,client_2 {
+			compatible = "qcom,memshare-peripheral";
+			qcom,peripheral-size = <0x300000>;
+			qcom,client-id = <2>;
+			label = "modem";
+		};
+
+		qcom,client_3 {
+			compatible = "qcom,memshare-peripheral";
+			qcom,peripheral-size = <0x0>;
+			qcom,client-id = <1>;
+			label = "modem";
 		};
 	};
 };

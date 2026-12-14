@@ -371,6 +371,12 @@ enum andr_wifi_attr {
 	ANDR_WIFI_ATTRIBUTE_COUNTRY
 };
 
+enum lstats_attr {
+	LSTATS_ATTRIBUTE_INVALID = 0,
+	LSTATS_ATTRIBUTE_NUM_RADIO = 1,
+	LSTATS_ATTRIBUTE_STATS_INFO = 2,
+};
+
 typedef enum wl_vendor_gscan_attribute {
 	ATTR_START_GSCAN,
 	ATTR_STOP_GSCAN,

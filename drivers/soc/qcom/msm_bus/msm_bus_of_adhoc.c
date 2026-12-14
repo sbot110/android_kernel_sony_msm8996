@@ -271,11 +271,12 @@ static int msm_bus_of_parse_clk_array(struct device_node *dev_node,
 							clk_name, false);
 
 		if (IS_ERR_OR_NULL((*clk_arr)[idx].clk)) {
-			dev_err(&pdev->dev,
-				"Failed to get clk %s for bus%d\n", clk_name,
-									id);
 			ret = IS_ERR((*clk_arr)[idx].clk) ?
 				PTR_ERR((*clk_arr)[idx].clk) : -ENODEV;
+			if (ret != -EPROBE_DEFER)
+				dev_err(&pdev->dev,
+					"Failed to get clk %s for bus%d\n",
+					clk_name, id);
 			goto exit_of_parse_clk_array;
 		}
 		if (strnstr(clk_name, "no-rate", strlen(clk_name)))
@@ -586,7 +587,9 @@ struct msm_bus_device_node_registration
 		ret = get_bus_node_device_data(child_node, pdev,
 				&pdata->info[i]);
 		if (ret) {
-			dev_err(&pdev->dev, "Error: unable to initialize bus nodes\n");
+			if (ret != -EPROBE_DEFER)
+				dev_err(&pdev->dev,
+					"Error: unable to initialize bus nodes\n");
 			goto node_reg_err_1;
 		}
 		pdata->info[i].of_node = child_node;

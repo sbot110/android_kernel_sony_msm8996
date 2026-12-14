@@ -30,7 +30,9 @@
 #include "msm8996-sony-xperia-tone-venus-bus.dtsi"
 #include "msm8996-sony-xperia-tone-gpu.dtsi"
 #include "msm8996-sony-xperia-tone-adsp.dtsi"
+#include "msm8996-sony-xperia-tone-slpi.dtsi"
 #include "msm8996-sony-xperia-tone-audio.dtsi"
+#include "msm8996-sony-xperia-tone-camera.dtsi"
 #include "msm8996-sony-xperia-tone-touch.dtsi"
 
 / {
@@ -60,4 +62,18 @@
 &{/soc/usb@6a00000/dwc3@6a00000} {
 	/delete-property/ extcon;
 	status = "okay";
+};
+
+/* Dora only has 2 WSA881x speakers (20170211/20170212); disable duplicate v2.0 aliases. */
+&wsa881x_213 {
+	status = "disabled";
+};
+
+&wsa881x_214 {
+	status = "disabled";
+};
+
+&{/sound-9335} {
+	qcom,wsa-devs = <&wsa881x_211>, <&wsa881x_212>;
+	qcom,wsa-aux-dev-prefix = "SpkrLeft", "SpkrRight";
 };

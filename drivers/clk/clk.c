@@ -4744,7 +4744,7 @@ static int __clk_core_init(struct clk_core *core)
 	 * Similarly the clk's enable_count is migrated to the first consumer
 	 * to call clk_enable().
 	 */
-	if (core->flags & CLK_ENABLE_HAND_OFF) {
+	if ((core->flags & CLK_ENABLE_HAND_OFF) && !core->orphan) {
 		unsigned long flags;
 
 		/*

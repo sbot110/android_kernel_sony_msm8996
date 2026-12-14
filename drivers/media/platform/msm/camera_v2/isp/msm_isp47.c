@@ -2588,7 +2588,7 @@ int msm_vfe47_init_bandwidth_mgr(struct vfe_device *vfe_dev,
 		msm_bus_scale_register_client(&msm_isp_bus_client_pdata);
 	if (!isp_bandwidth_mgr->bus_client) {
 		pr_err("%s: client register failed\n", __func__);
-		return -EINVAL;
+		return -EPROBE_DEFER;
 	}
 	isp_bandwidth_mgr->bus_vector_active_idx = 1;
 	rc = msm_bus_scale_client_update_request(
@@ -2884,9 +2884,9 @@ int msm_vfe47_get_regulators(struct vfe_device *vfe_dev)
 					&vfe_dev->pdev->dev,
 					vfe_dev->hw_info->regulator_names[i]);
 		if (IS_ERR(vfe_dev->regulator_info[i].vdd)) {
-			pr_err("%s: Regulator vfe get failed %ld\n", __func__,
-			PTR_ERR(vfe_dev->regulator_info[i].vdd));
-			rc = -ENODEV;
+			rc = PTR_ERR(vfe_dev->regulator_info[i].vdd);
+			pr_err("%s: Regulator vfe get failed %d\n", __func__,
+			rc);
 			goto reg_get_fail;
 		}
 	}
@@ -2975,7 +2975,7 @@ int msm_vfe47_get_platform_data(struct vfe_device *vfe_dev)
 	return 0;
 
 init_bw_fail:
-	msm_camera_unregister_irq(vfe_dev->pdev, vfe_dev->vfe_irq, "vfe");
+	msm_camera_unregister_irq(vfe_dev->pdev, vfe_dev->vfe_irq, vfe_dev);
 irq_register_fail:
 	vfe_dev->hw_info->vfe_ops.platform_ops.put_clks(vfe_dev);
 get_clkcs_fail:
@@ -2985,7 +2985,7 @@ get_res_fail:
 	vfe_dev->vfe_vbif_base_size = 0;
 	vfe_dev->vfe_base_size = 0;
 vfe_irq_fail:
-	msm_camera_put_reg_base(vfe_dev->pdev, vfe_dev->vfe_base,
+	msm_camera_put_reg_base(vfe_dev->pdev, vfe_dev->vfe_vbif_base,
 					"vfe_vbif", 0);
 vbif_base_fail:
 	msm_camera_put_reg_base(vfe_dev->pdev, vfe_dev->vfe_base, "vfe", 0);

@@ -1597,12 +1597,6 @@ int __msm_jpeg_init(struct msm_jpeg_device *pgmn_dev)
 		goto err_smmu;
 	}
 
-	cam_smmu_reg_client_page_fault_handler(
-			pgmn_dev->iommu_hdl,
-			msm_jpeg_iommu_fault_handler,
-			NULL,
-			pgmn_dev);
-
 	/* setup all the resources for the jpeg driver */
 	rc = msm_jpeg_platform_setup(pgmn_dev);
 	if (rc < 0) {
@@ -1611,11 +1605,18 @@ int __msm_jpeg_init(struct msm_jpeg_device *pgmn_dev)
 		goto err_setup;
 	}
 
+	cam_smmu_reg_client_page_fault_handler(
+			pgmn_dev->iommu_hdl,
+			msm_jpeg_iommu_fault_handler,
+			NULL,
+			pgmn_dev);
+
 	return rc;
 err_setup:
+	cam_smmu_destroy_handle(pgmn_dev->iommu_hdl);
 err_smmu:
 	mutex_destroy(&pgmn_dev->lock);
-	return -EFAULT;
+	return rc;
 }
 
 int __msm_jpeg_exit(struct msm_jpeg_device *pgmn_dev)

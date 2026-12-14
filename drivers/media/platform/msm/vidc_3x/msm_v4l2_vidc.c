@@ -627,7 +627,8 @@ static int msm_vidc_probe_vidc_device(struct platform_device *pdev)
 	rc = call_hfi_op(core->device, core_early_init,
 		core->device->hfi_device_data);
 	if (rc) {
-		dprintk(VIDC_ERR, "Failed to early init core\n");
+		if (rc != -EPROBE_DEFER)
+			dprintk(VIDC_ERR, "Failed to early init core\n");
 		goto err_fail_sub_device_probe;
 	}
 	dprintk(VIDC_DBG, "populating sub devices\n");
@@ -651,6 +652,11 @@ static int msm_vidc_probe_vidc_device(struct platform_device *pdev)
 	return rc;
 
 err_fail_sub_device_probe:
+	debugfs_remove_recursive(core->debugfs_root);
+	mutex_lock(&vidc_driver->lock);
+	list_del(&core->list);
+	vidc_driver->num_cores--;
+	mutex_unlock(&vidc_driver->lock);
 	vidc_hfi_deinitialize(core->hfi_type, core->device);
 err_cores_exceeded:
 	device_remove_file(&core->vdev[MSM_VIDC_ENCODER].vdev.dev,

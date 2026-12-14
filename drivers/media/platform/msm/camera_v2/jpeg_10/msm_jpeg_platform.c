@@ -381,7 +381,6 @@ int msm_jpeg_platform_setup(struct msm_jpeg_device *pgmn_dev)
 		&pgmn_dev->jpeg_clk, &pgmn_dev->num_clk);
 	if (rc < 0) {
 		JPEG_PR_ERR("%s: failed to get the clocks\n", __func__);
-		rc = -ENXIO;
 		goto err_jpeg_clk;
 	}
 
@@ -403,7 +402,6 @@ int msm_jpeg_platform_setup(struct msm_jpeg_device *pgmn_dev)
 		&pgmn_dev->num_reg);
 	if (rc < 0) {
 		JPEG_PR_ERR("%s: failed to get the regulators\n", __func__);
-		rc = -ENXIO;
 		goto err_jpeg_get_reg;
 	}
 
@@ -432,7 +430,6 @@ int msm_jpeg_platform_setup(struct msm_jpeg_device *pgmn_dev)
 			pgmn_dev->bus_client);
 	if (rc < 0) {
 		JPEG_PR_ERR("Fail to register bus client\n");
-		rc = -EINVAL;
 		goto err_reg_bus;
 	}
 

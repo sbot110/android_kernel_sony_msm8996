@@ -19,6 +19,8 @@
 #include <linux/reboot.h>
 #include <linux/string.h>
 #include <linux/of.h>
+#include <linux/workqueue.h>
+#include <linux/cpumask.h>
 #include <net/netlink.h>
 #include <net/genetlink.h>
 #include <linux/suspend.h>

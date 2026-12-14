@@ -10,6 +10,7 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
  */
+#include <linux/mm.h>
 #include "msm_sensor.h"
 #include "msm_sd.h"
 #include "camera.h"
@@ -83,13 +84,9 @@ static void msm_sensor_misc_regulator(
 
 int32_t msm_sensor_free_sensor_data(struct msm_sensor_ctrl_t *s_ctrl)
 {
-	struct msm_camera_sensor_slave_info *slave_info = NULL;
-
 	if (!s_ctrl->pdev && !s_ctrl->sensor_i2c_client->client)
 		return 0;
 	kfree(s_ctrl->sensordata->slave_info);
-	slave_info = s_ctrl->sensordata->cam_slave_info;
-	kfree(slave_info->sensor_id_info.setting.reg_setting);
 	kfree(s_ctrl->sensordata->cam_slave_info);
 	kfree(s_ctrl->sensordata->actuator_info);
 	kfree(s_ctrl->sensordata->power_info.gpio_conf->gpio_num_info);
@@ -311,7 +308,7 @@ static void msm_sensor_stop_stream(struct msm_sensor_ctrl_t *s_ctrl)
 	if (s_ctrl->sensor_state == MSM_SENSOR_POWER_UP) {
 		s_ctrl->sensor_i2c_client->i2c_func_tbl->i2c_write_table(
 			s_ctrl->sensor_i2c_client, &s_ctrl->stop_setting);
-		kfree(s_ctrl->stop_setting.reg_setting);
+		kvfree(s_ctrl->stop_setting.reg_setting);
 		s_ctrl->stop_setting.reg_setting = NULL;
 
 		if (s_ctrl->func_tbl->sensor_power_down) {
@@ -496,7 +493,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 			break;
 		}
 
-		reg_setting = kzalloc(conf_array.size *
+		reg_setting = kvzalloc(conf_array.size *
 			(sizeof(struct msm_camera_i2c_reg_array)), GFP_KERNEL);
 		if (!reg_setting) {
 			rc = -ENOMEM;
@@ -508,7 +505,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 			conf_array.size *
 			sizeof(struct msm_camera_i2c_reg_array))) {
 			pr_err("%s:%d failed\n", __func__, __LINE__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
@@ -532,7 +529,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 				->i2c_func_tbl->i2c_write_table_sync(
 				s_ctrl->sensor_i2c_client, &conf_array);
 
-		kfree(reg_setting);
+		kvfree(reg_setting);
 		break;
 	}
 	case CFG_SLAVE_READ_I2C: {
@@ -658,7 +655,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 			break;
 		}
 
-		reg_setting = kzalloc(write_config.conf_array.size *
+		reg_setting = kvzalloc(write_config.conf_array.size *
 			(sizeof(struct msm_camera_i2c_reg_array)), GFP_KERNEL);
 		if (!reg_setting) {
 			rc = -ENOMEM;
@@ -671,7 +668,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 				write_config.conf_array.size *
 				sizeof(struct msm_camera_i2c_reg_array))) {
 			pr_err("%s:%d failed\n", __func__, __LINE__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
@@ -692,7 +689,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 		} else {
 			pr_err("%s: error: no i2c/cci client found.\n",
 				__func__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
@@ -715,11 +712,11 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 		} else {
 			pr_err("%s: error: no i2c/cci client found.\n",
 				__func__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
-		kfree(reg_setting);
+		kvfree(reg_setting);
 		break;
 	}
 	case CFG_WRITE_I2C_SEQ_ARRAY: {
@@ -756,7 +753,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 			break;
 		}
 
-		reg_setting = kzalloc(conf_array.size *
+		reg_setting = kvzalloc(conf_array.size *
 			(sizeof(struct msm_camera_i2c_seq_reg_array)),
 			GFP_KERNEL);
 		if (!reg_setting) {
@@ -770,7 +767,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 			conf_array.size *
 			sizeof(struct msm_camera_i2c_seq_reg_array))) {
 			pr_err("%s:%d failed\n", __func__, __LINE__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
@@ -779,7 +776,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 		rc = s_ctrl->sensor_i2c_client
 			->i2c_func_tbl->i2c_write_seq_table(
 			s_ctrl->sensor_i2c_client, &conf_array);
-		kfree(reg_setting);
+		kvfree(reg_setting);
 		break;
 	}
 
@@ -814,7 +811,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 		if (s_ctrl->is_csid_tg_mode)
 			goto DONE;
 
-		kfree(s_ctrl->stop_setting.reg_setting);
+		kvfree(s_ctrl->stop_setting.reg_setting);
 		s_ctrl->stop_setting.reg_setting = NULL;
 		if (s_ctrl->sensor_state != MSM_SENSOR_POWER_UP) {
 			pr_err("%s:%d failed: invalid state %d\n", __func__,
@@ -867,7 +864,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 		}
 		if (stop_setting->size <=
 			sizeof(struct msm_camera_i2c_reg_array)) {
-			stop_setting->reg_setting = kzalloc(stop_setting->size *
+			stop_setting->reg_setting = kvzalloc(stop_setting->size *
 				(sizeof(struct msm_camera_i2c_reg_array)),
 							 GFP_KERNEL);
 			if (!stop_setting->reg_setting) {
@@ -881,7 +878,7 @@ static int msm_sensor_config32(struct msm_sensor_ctrl_t *s_ctrl,
 				stop_setting->size *
 				sizeof(struct msm_camera_i2c_reg_array))) {
 				pr_err("%s:%d failed\n", __func__, __LINE__);
-				kfree(stop_setting->reg_setting);
+				kvfree(stop_setting->reg_setting);
 				stop_setting->reg_setting = NULL;
 				stop_setting->size = 0;
 				rc = -EFAULT;
@@ -1028,7 +1025,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 			break;
 		}
 
-		reg_setting = kzalloc(conf_array.size *
+		reg_setting = kvzalloc(conf_array.size *
 			(sizeof(struct msm_camera_i2c_reg_array)), GFP_KERNEL);
 		if (!reg_setting) {
 			rc = -ENOMEM;
@@ -1039,7 +1036,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 			conf_array.size *
 			sizeof(struct msm_camera_i2c_reg_array))) {
 			pr_err("%s:%d failed\n", __func__, __LINE__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
@@ -1065,7 +1062,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 					s_ctrl->sensor_i2c_client,
 					&conf_array);
 
-		kfree(reg_setting);
+		kvfree(reg_setting);
 		break;
 	}
 	case CFG_SLAVE_READ_I2C: {
@@ -1169,7 +1166,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 			break;
 		}
 
-		reg_setting = kzalloc(write_config.conf_array.size *
+		reg_setting = kvzalloc(write_config.conf_array.size *
 			(sizeof(struct msm_camera_i2c_reg_array)), GFP_KERNEL);
 		if (!reg_setting) {
 			rc = -ENOMEM;
@@ -1181,7 +1178,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 				write_config.conf_array.size *
 				sizeof(struct msm_camera_i2c_reg_array))) {
 			pr_err("%s:%d failed\n", __func__, __LINE__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
@@ -1201,7 +1198,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 		} else {
 			pr_err("%s: error: no i2c/cci client found.\n",
 				__func__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
@@ -1222,11 +1219,11 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 		} else {
 			pr_err("%s: error: no i2c/cci client found.\n",
 				__func__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
-		kfree(reg_setting);
+		kvfree(reg_setting);
 		break;
 	}
 	case CFG_WRITE_I2C_SEQ_ARRAY: {
@@ -1258,7 +1255,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 			break;
 		}
 
-		reg_setting = kzalloc(conf_array.size *
+		reg_setting = kvzalloc(conf_array.size *
 			(sizeof(struct msm_camera_i2c_seq_reg_array)),
 			GFP_KERNEL);
 		if (!reg_setting) {
@@ -1271,7 +1268,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 			conf_array.size *
 			sizeof(struct msm_camera_i2c_seq_reg_array))) {
 			pr_err("%s:%d failed\n", __func__, __LINE__);
-			kfree(reg_setting);
+			kvfree(reg_setting);
 			rc = -EFAULT;
 			break;
 		}
@@ -1280,7 +1277,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 		rc = s_ctrl->sensor_i2c_client
 			->i2c_func_tbl->i2c_write_seq_table(
 			s_ctrl->sensor_i2c_client, &conf_array);
-		kfree(reg_setting);
+		kvfree(reg_setting);
 		break;
 	}
 
@@ -1316,7 +1313,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 		if (s_ctrl->is_csid_tg_mode)
 			goto DONE;
 
-		kfree(s_ctrl->stop_setting.reg_setting);
+		kvfree(s_ctrl->stop_setting.reg_setting);
 		s_ctrl->stop_setting.reg_setting = NULL;
 		if (s_ctrl->sensor_state != MSM_SENSOR_POWER_UP) {
 			pr_err("%s:%d failed: invalid state %d\n", __func__,
@@ -1367,7 +1364,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 		}
 		if (stop_setting->size <=
 			sizeof(struct msm_camera_i2c_reg_array)) {
-			stop_setting->reg_setting = kzalloc(stop_setting->size *
+			stop_setting->reg_setting = kvzalloc(stop_setting->size *
 				(sizeof(struct msm_camera_i2c_reg_array)),
 							GFP_KERNEL);
 			if (!stop_setting->reg_setting) {
@@ -1379,7 +1376,7 @@ int msm_sensor_config(struct msm_sensor_ctrl_t *s_ctrl, void *argp)
 				stop_setting->size *
 				sizeof(struct msm_camera_i2c_reg_array))) {
 				pr_err("%s:%d failed\n", __func__, __LINE__);
-				kfree(stop_setting->reg_setting);
+				kvfree(stop_setting->reg_setting);
 				stop_setting->reg_setting = NULL;
 				stop_setting->size = 0;
 				rc = -EFAULT;

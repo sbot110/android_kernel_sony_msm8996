@@ -7,7 +7,7 @@
 
 &dora_venus {
 	non_secure_cb {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-vidc,context-bank";
 		label = "venus_ns";
 		iommus = <&venus_smmu 0x00>,
@@ -32,8 +32,10 @@
 			<&venus_smmu 0x31>;
 		buffer-types = <0xfff>;
 		virtual-addr-pool = <0x70800000 0x6f800000>;
+		qcom,iommu-geometry = <0x70800000 0x6f800000>;
 	};
 
+	/* TZ PIL owns firmware isolation; keep disabled so 42 SMRs fit 4 CBs. */
 	firmware_cb {
 		status = "disabled";
 		compatible = "qcom,msm-vidc,context-bank";
@@ -43,7 +45,7 @@
 	};
 
 	secure_bitstream_cb {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-vidc,context-bank";
 		label = "venus_sec_bitstream";
 		iommus = <&venus_smmu 0x100>,
@@ -61,7 +63,7 @@
 	};
 
 	venus_secure_pixel_cb: secure_pixel_cb {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-vidc,context-bank";
 		label = "venus_sec_pixel";
 		iommus = <&venus_smmu 0x104>,
@@ -74,7 +76,7 @@
 	};
 
 	venus_secure_non_pixel_cb: secure_non_pixel_cb {
-		status = "disabled";
+		status = "okay";
 		compatible = "qcom,msm-vidc,context-bank";
 		label = "venus_sec_non_pixel";
 		iommus = <&venus_smmu 0x105>,

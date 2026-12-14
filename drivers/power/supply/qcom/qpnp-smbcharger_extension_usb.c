@@ -381,6 +381,11 @@ static int is_floated_charger(struct smbchg_chip *chip)
 
 	ret = power_supply_get_property(chip->usb_psy,
 					POWER_SUPPLY_PROP_DP_DM, &dp_dm);
+	if (ret == -EINVAL || ret == -EOPNOTSUPP) {
+		dev_dbg(chip->dev, "%s: DP/DM float detection not supported\n",
+			__func__);
+		return 0;
+	}
 	if ((ret < 0)) {
 		dev_err(chip->dev, "%s: read D+/D- state fail\n", __func__);
 		return ret;

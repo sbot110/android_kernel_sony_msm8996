@@ -2186,7 +2186,14 @@ static irqreturn_t msm_hs_isr(int irq, void *dev)
 
 struct uart_port *msm_hs_get_uart_port(int port_index)
 {
-	struct uart_state *state = msm_hs_driver.state + port_index;
+	struct uart_state *state;
+
+	if (port_index < 0 || port_index >= UARTDM_NR || !msm_hs_driver.state)
+		return NULL;
+
+	state = msm_hs_driver.state + port_index;
+	if (!state->uart_port)
+		return NULL;
 
 	/* The uart_driver structure stores the states in an array.
 	 * Thus the corresponding offset from the drv->state returns
@@ -3599,6 +3606,11 @@ deregister_bus_client:
 unmap_memory:
 	iounmap(uport->membase);
 	iounmap(msm_uport->bam_base);
+	if (pdev->id >= 0 && pdev->id < UARTDM_NR) {
+		mutex_lock(&mutex_next_device_id);
+		deviceid[pdev->id] = false;
+		mutex_unlock(&mutex_next_device_id);
+	}
 
 	return ret;
 }

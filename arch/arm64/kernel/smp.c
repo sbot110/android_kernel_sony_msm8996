@@ -38,6 +38,7 @@
 #include <linux/percpu.h>
 #include <linux/clockchips.h>
 #include <linux/completion.h>
+#include <linux/clk.h>
 #include <linux/of.h>
 #include <linux/irq_work.h>
 #include <linux/kexec.h>
@@ -894,10 +895,17 @@ static void ipi_cpu_crash_stop(unsigned int cpu, struct pt_regs *regs)
 /*
  * Main handler for inter-processor interrupts
  */
+DEFINE_PER_CPU(unsigned int, step54_last_ipi);
+DEFINE_PER_CPU(int, step54_in_ipi);
+
 void handle_IPI(int ipinr, struct pt_regs *regs)
 {
 	unsigned int cpu = smp_processor_id();
 	struct pt_regs *old_regs = set_irq_regs(regs);
+	int prev_ipi = raw_cpu_read(step54_in_ipi);
+
+	raw_cpu_write(step54_last_ipi, (unsigned int)ipinr);
+	raw_cpu_write(step54_in_ipi, prev_ipi + 1);
 
 	if ((unsigned)ipinr < NR_IPI) {
 		trace_ipi_entry_rcuidle(ipi_types[ipinr]);
@@ -962,6 +970,7 @@ void handle_IPI(int ipinr, struct pt_regs *regs)
 	if ((unsigned)ipinr < NR_IPI)
 		trace_ipi_exit_rcuidle(ipi_types[ipinr]);
 	per_cpu(pending_ipi, cpu) = false;
+	raw_cpu_write(step54_in_ipi, prev_ipi);
 	set_irq_regs(old_regs);
 }
 
@@ -1101,3 +1110,38 @@ bool cpus_are_stuck_in_kernel(void)
 
 	return !!cpus_stuck_in_kernel || smp_spin_tables;
 }
+
+static int step61_log_cpu_rate_online(unsigned int cpu)
+{
+	struct device_node *np;
+	struct clk *clk;
+	unsigned long rate;
+
+	np = of_get_cpu_node(cpu, NULL);
+	if (!np)
+		return 0;
+
+	clk = of_clk_get(np, 0);
+	of_node_put(np);
+	if (IS_ERR(clk))
+		return 0;
+
+	rate = clk_get_rate(clk);
+	pr_info("step61: CPU%u online: cluster_clk=%lu MHz (%lu Hz)\n",
+		cpu, rate / 1000000, rate);
+	clk_put(clk);
+	return 0;
+}
+
+static int __init step61_cpu_rate_logger_init(void)
+{
+	int ret;
+
+	ret = cpuhp_setup_state_nocalls(CPUHP_AP_ONLINE_DYN,
+					"arm64/step61-rate-log:online",
+					step61_log_cpu_rate_online, NULL);
+	if (ret < 0)
+		pr_warn("step61: cpuhp logger init failed (%d)\n", ret);
+	return 0;
+}
+late_initcall(step61_cpu_rate_logger_init);

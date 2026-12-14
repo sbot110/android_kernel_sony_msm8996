@@ -4841,7 +4841,7 @@ int ipa_plat_drv_probe(struct platform_device *pdev_p,
 				msm_bus_scale_register_client(
 						bus_scale_table);
 			if (!register_ipa_bus_hdl) {
-				IPAERR("fail to register with bus mgr!\n");
+				IPADBG("fail to register with bus mgr!\n");
 				bus_scale_table = NULL;
 				return -EPROBE_DEFER;
 			}

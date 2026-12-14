@@ -220,7 +220,7 @@ static void __exit msm_sensor_exit_module(void)
 	kfree(s_init);
 }
 
-module_init(msm_sensor_init_module);
+late_initcall_sync(msm_sensor_init_module);
 module_exit(msm_sensor_exit_module);
 MODULE_DESCRIPTION("msm_sensor_init");
 MODULE_LICENSE("GPL v2");

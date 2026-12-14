@@ -84,6 +84,12 @@ static int native_sample(struct msm8996_cpu_native_shared *s, unsigned int d,
 	return p->mux == readl_relaxed(base + native_mux_offset(d)) ? 0 : -EAGAIN;
 }
 
+static bool native_pll_locked(u32 mode)
+{
+	return (mode & (LOCK | ACTIVE | FSM)) == (LOCK | ACTIVE | FSM) ||
+	       (mode & (LOCK | 7)) == (LOCK | 7);
+}
+
 static int native_decode(struct msm8996_cpu_native_shared *s, unsigned int d,
 			 const struct native_sample *p, unsigned long *rate)
 {
@@ -94,18 +100,30 @@ static int native_decode(struct msm8996_cpu_native_shared *s, unsigned int d,
 
 	if (d == 2 ? (mux & 3) == 3 : (mux & 0xf) == 0xc) {
 		/* Live GPLL0 + APCS divider readback, never a cached CCF rate. */
-		if ((p->gcc[0] & (LOCK | 7)) != (LOCK | 7) ||
+		if (!native_pll_locked(p->gcc[0]) ||
 		    !(p->gcc[4] & BIT(0)) || p->gcc[4] & BIT(12) ||
-		    ((p->aux >> 16) & 3) != 1)
+		    ((p->aux >> 16) & 3) != 1) {
+#ifdef __KERNEL__
+			pr_warn("msm8996-native: d=%u aux decode err gcc=[%#x,%#x,%#x,%#x,%#x] aux=%#x\n",
+				d, p->gcc[0], p->gcc[1], p->gcc[2],
+				p->gcc[3], p->gcc[4], p->aux);
+#endif
 			return -EIO;
+		}
 		value = (u64)s->maps.xo * p->gcc[1];
 		if (p->gcc[4] & BIT(24)) {
 			alpha = p->gcc[2] >> 8 | (p->gcc[3] & 0xff) << 24;
 			value += (u64)s->maps.xo * alpha >> 32;
 		}
 		div = msm8996_boot_main_div(p->gcc[4]);
-		if (div < 0 || value / div != 600000000)
+		if (div < 0 || value / div != 600000000) {
+#ifdef __KERNEL__
+			pr_warn("msm8996-native: d=%u aux rate err value=%llu div=%d gcc=[%#x,%#x,%#x,%#x,%#x]\n",
+				d, value, div, p->gcc[0], p->gcc[1],
+				p->gcc[2], p->gcc[3], p->gcc[4]);
+#endif
 			return -EIO;
+		}
 		*rate = value / div / 2;
 		return 0;
 	}
@@ -116,7 +134,7 @@ static int native_decode(struct msm8996_cpu_native_shared *s, unsigned int d,
 	if (d != 2 && !(mux & 3) && ((mux >> 2) & 3) != 1)
 		return -EINVAL;
 	main = d == 2 ? (mux & 3) == 2 : !(mux & 3);
-	if ((p->mode & (LOCK | 7)) != (LOCK | 7) ||
+	if (!native_pll_locked(p->mode) ||
 	    !(p->user & (main ? BIT(0) : BIT(3))) || p->user & BIT(12))
 		return -EIO;
 	if (d == 2 || (mux & 3) == 3) {
@@ -260,11 +278,22 @@ static int native_mux(struct msm8996_cpu_native *n, u32 mask, u32 select)
 	void __iomem *reg = native_base(n->shared, n->domain) +
 			   native_mux_offset(n->domain);
 	u32 old = readl_relaxed(reg), value = (old & ~mask) | select;
+	u32 verify_mask = mask | 0xffU;
+	u32 got;
 
 	writel_relaxed(value, reg);
 	mb();
 	udelay(5); /* Sony hardware-mandated mux settling delay. */
-	return readl_relaxed(reg) == value ? 0 : -EIO;
+	got = readl_relaxed(reg);
+	if ((got & verify_mask) != (value & verify_mask)) {
+#ifdef __KERNEL__
+		pr_warn("msm8996-native: d=%u mux mismatch off=%#x old=%#x want=%#x got=%#x\n",
+			n->domain, native_mux_offset(n->domain), old, value,
+			got);
+#endif
+		return -EIO;
+	}
+	return 0;
 }
 
 static int native_poll(void __iomem *reg, u32 mask, u32 wanted)
@@ -297,7 +326,8 @@ static int native_primary_valid(struct msm8996_cpu_native *n)
 	    readl_relaxed(base + (cbf ? 0x20 : 0x18)) != 0x200d4828 ||
 	    readl_relaxed(base + (cbf ? 0x24 : 0x1c)) != 6 ||
 	    test != 0x1c000000 ||
-	    (readl_relaxed(base) & (FSM | LOCK | 7)) != (FSM | LOCK | 7))
+	    (((readl_relaxed(base) & (FSM | ACTIVE | LOCK)) != (FSM | ACTIVE | LOCK)) &&
+	     ((readl_relaxed(base) & (FSM | LOCK | 7)) != (FSM | LOCK | 7))))
 		return -EOPNOTSUPP;
 	return 0;
 }
@@ -327,13 +357,28 @@ static int native_primary(struct msm8996_cpu_native *n, unsigned long rate)
 	mb();
 	udelay(50); /* Source's explicit transient-lock avoidance interval. */
 	ret = native_poll(base, LOCK, LOCK);
-	if (!ret && readl_relaxed(base + (cbf ? 8 : 4)) != rate / n->shared->maps.xo)
+	if (!ret && readl_relaxed(base + (cbf ? 8 : 4)) != rate / n->shared->maps.xo) {
+#ifdef __KERNEL__
+		pr_warn("msm8996-native: d=%u primary L mismatch want=%lu got=%u\n",
+			n->domain, rate / n->shared->maps.xo,
+			readl_relaxed(base + (cbf ? 8 : 4)));
+#endif
 		ret = -EIO;
+	}
 	if (!ret && (readl_relaxed(base + (cbf ? 0x18 : 0x10)) != user ||
 		     readl_relaxed(base + (cbf ? 0x20 : 0x18)) != 0x200d4828 ||
 		     readl_relaxed(base + (cbf ? 0x24 : 0x1c)) != 6 ||
-		     readl_relaxed(base + (cbf ? 0x30 : 0x20)) != (test & ~BIT(16))))
+		     readl_relaxed(base + (cbf ? 0x30 : 0x20)) != (test & ~BIT(16)))) {
+#ifdef __KERNEL__
+		pr_warn("msm8996-native: d=%u primary cfg mismatch user=%#x(%#x) c0=%#x c1=%#x t=%#x(%#x)\n",
+			n->domain, readl_relaxed(base + (cbf ? 0x18 : 0x10)), user,
+			readl_relaxed(base + (cbf ? 0x20 : 0x18)),
+			readl_relaxed(base + (cbf ? 0x24 : 0x1c)),
+			readl_relaxed(base + (cbf ? 0x30 : 0x20)),
+			test & ~BIT(16));
+#endif
 		ret = -EIO;
+	}
 	return ret;
 }
 
@@ -444,8 +489,13 @@ static int native_rate(struct msm8996_cpu_native *n, unsigned long rate, bool sa
 		ret = native_mux(n, 3, 0);
 	if (!ret)
 		ret = native_read(n->shared, n->domain, &observed);
-	if (!ret && observed != 300000000)
+	if (!ret && observed != 300000000) {
+#ifdef __KERNEL__
+		pr_warn("msm8996-native: d=%u aux observed=%lu\n",
+			n->domain, observed);
+#endif
 		ret = -EIO;
+	}
 	if (ret || rate == 300000000)
 		return ret ? ret : native_peers(n);
 	ret = native_primary(n, pll_rate);
@@ -462,8 +512,13 @@ static int native_rate(struct msm8996_cpu_native *n, unsigned long rate, bool sa
 	}
 	if (!ret)
 		ret = native_read(n->shared, n->domain, &observed);
-	if (!ret && observed != rate)
+	if (!ret && observed != rate) {
+#ifdef __KERNEL__
+		pr_warn("msm8996-native: d=%u rate observed=%lu expected=%lu\n",
+			n->domain, observed, rate);
+#endif
 		ret = -EIO;
+	}
 	return ret ? ret : native_peers(n);
 }
 
@@ -583,8 +638,13 @@ static int native_set_alt(void *data, unsigned long rate)
 		ret = -EIO;
 	if (!ret)
 		ret = native_read_alt(n, &observed);
-	if (!ret && observed != rate)
+	if (!ret && observed != rate) {
+#ifdef __KERNEL__
+		pr_warn("msm8996-native: d=%u rate observed=%lu expected=%lu\n",
+			n->domain, observed, rate);
+#endif
 		ret = -EIO;
+	}
 	return ret ? ret : native_peers(n);
 }
 

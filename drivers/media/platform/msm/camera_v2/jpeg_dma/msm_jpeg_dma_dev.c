@@ -1379,7 +1379,6 @@ static int jpegdma_probe(struct platform_device *pdev)
 			jpegdma->bus_client);
 	if (ret < 0) {
 		pr_err("Fail to register bus client\n");
-		ret = -EINVAL;
 		goto error_reg_bus;
 	}
 

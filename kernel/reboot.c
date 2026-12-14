@@ -241,6 +241,8 @@ void migrate_to_reboot_cpu(void)
  */
 void kernel_restart(char *cmd)
 {
+	pr_emerg("step63: kernel_restart(%s) called by %s:%d\n",
+		 cmd ? cmd : "NULL", current->comm, task_pid_nr(current));
 	kernel_restart_prepare(cmd);
 	migrate_to_reboot_cpu();
 	syscore_shutdown();
@@ -284,6 +286,8 @@ EXPORT_SYMBOL_GPL(kernel_halt);
  */
 void kernel_power_off(void)
 {
+	pr_emerg("step63: kernel_power_off() called by %s:%d\n",
+		 current->comm, task_pid_nr(current));
 	kernel_shutdown_prepare(SYSTEM_POWER_OFF);
 	if (pm_power_off_prepare)
 		pm_power_off_prepare();

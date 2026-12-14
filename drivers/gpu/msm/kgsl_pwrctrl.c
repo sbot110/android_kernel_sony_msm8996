@@ -987,6 +987,10 @@ static ssize_t max_gpuclk_store(struct device *dev,
 	if (ret)
 		return ret;
 
+	pr_debug("step63_kgsl: max_gpuclk_store val=%u (therm_lvl=%u active=%u)\n",
+		 val, device->pwrctrl.thermal_pwrlevel,
+		 device->pwrctrl.active_pwrlevel);
+
 	kgsl_pwrctrl_max_clock_set(device, val);
 
 	return count;

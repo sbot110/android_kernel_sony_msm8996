@@ -20,3 +20,7 @@
 &{/firmware/android/fstab/vendor} {
 	dev = "/dev/block/by-name/oem";
 };
+
+&sdhc2 {
+	status = "okay";
+};

@@ -1182,10 +1182,18 @@ static void power_supply_callback(struct power_supply *psy)
 	mutex_unlock(&bcl_calibration_lock);
 }
 
+static enum power_supply_property bcl_psy_props[] = {
+	POWER_SUPPLY_PROP_PRESENT,
+};
+
 static int bcl_psy_get_property(struct power_supply *psy,
 			      enum power_supply_property prop,
 			      union power_supply_propval *val)
 {
+	if (prop == POWER_SUPPLY_PROP_PRESENT) {
+		val->intval = bcl_perph && bcl_perph->ready ? 1 : 0;
+		return 0;
+	}
 	return -EINVAL;
 }
 
@@ -1365,6 +1373,8 @@ static int bcl_probe(struct platform_device *pdev)
 	if (bcl_perph_version == BCL_PMI8994) {
 		bcl_psy_d.name = bcl_psy_name;
 		bcl_psy_d.type = POWER_SUPPLY_TYPE_UNKNOWN;
+		bcl_psy_d.properties = bcl_psy_props;
+		bcl_psy_d.num_properties = ARRAY_SIZE(bcl_psy_props);
 		bcl_psy_d.get_property = bcl_psy_get_property;
 		bcl_psy_d.external_power_changed = power_supply_callback;
 		psy_cfg.drv_data = chip;

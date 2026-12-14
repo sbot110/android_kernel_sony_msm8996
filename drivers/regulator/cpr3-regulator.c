@@ -2416,7 +2416,7 @@ static int cpr3_regulator_config_bhs_mem_acc(struct cpr3_controller *ctrl,
 				     struct cpr3_corner *aggr_corner)
 {
 	struct cpr3_regulator *vreg;
-	int i, j, rc, mem_acc_corn, safe_volt;
+	int i, j, rc, mem_acc_corn, safe_volt, max_volt;
 	int mem_acc_volt = ctrl->mem_acc_threshold_volt;
 	int ref_volt;
 
@@ -2433,10 +2433,17 @@ static int cpr3_regulator_config_bhs_mem_acc(struct cpr3_controller *ctrl,
 		else
 			safe_volt = max(mem_acc_volt, *last_volt);
 
+		/*
+		 * On first transition ctrl->aggr_corner.ceiling_volt is 0, and
+		 * intermediate ceiling must never drop below safe_volt.
+		 */
+		max_volt = new_volt < *last_volt ?
+			max(safe_volt, ctrl->aggr_corner.ceiling_volt ?
+			    ctrl->aggr_corner.ceiling_volt : *last_volt) :
+			max(safe_volt, new_volt);
+
 		rc = regulator_set_voltage(ctrl->vdd_regulator, safe_volt,
-					   new_volt < *last_volt ?
-					   ctrl->aggr_corner.ceiling_volt :
-					   new_volt);
+					   max_volt);
 		if (rc) {
 			cpr3_err(ctrl, "regulator_set_voltage(vdd) == %d failed, rc=%d\n",
 				 safe_volt, rc);

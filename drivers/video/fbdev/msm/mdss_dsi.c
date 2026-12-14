@@ -4302,15 +4302,21 @@ int mdss_dsi_retrieve_ctrl_resources(struct platform_device *pdev, int mode,
 		return rc;
 	}
 
-	rc = msm_dss_ioremap_byname(pdev, &ctrl->phy_regulator_io,
-			"dsi_phy_regulator");
-	if (rc)
-		pr_debug("%s:%d unable to remap dsi phy regulator resources\n",
-			       __func__, __LINE__);
-	else
-		pr_info("%s: phy_regulator_base=%pK phy_regulator_size=%x\n",
-			__func__, ctrl->phy_regulator_io.base,
-			ctrl->phy_regulator_io.len);
+	if (platform_get_resource_byname(pdev, IORESOURCE_MEM,
+					 "dsi_phy_regulator")) {
+		rc = msm_dss_ioremap_byname(pdev, &ctrl->phy_regulator_io,
+				"dsi_phy_regulator");
+		if (rc)
+			pr_debug("%s:%d unable to remap dsi phy regulator resources\n",
+				       __func__, __LINE__);
+		else
+			pr_info("%s: phy_regulator_base=%pK phy_regulator_size=%x\n",
+				__func__, ctrl->phy_regulator_io.base,
+				ctrl->phy_regulator_io.len);
+	} else {
+		pr_debug("%s:%d optional dsi_phy_regulator resource not present\n",
+			 __func__, __LINE__);
+	}
 
 	pr_info("%s: ctrl_base=%pK ctrl_size=%x phy_base=%pK phy_size=%x\n",
 		__func__, ctrl->ctrl_base, ctrl->reg_size, ctrl->phy_io.base,

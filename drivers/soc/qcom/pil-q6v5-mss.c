@@ -172,7 +172,10 @@ static void modem_crash_shutdown(const struct subsys_desc *subsys)
 		qcom_smem_state_update_bits(subsys->state,
 				BIT(subsys->force_stop_bit),
 				BIT(subsys->force_stop_bit));
-		msleep(STOP_ACK_TIMEOUT_MS);
+		if (oops_in_progress || in_atomic() || irqs_disabled())
+			mdelay(STOP_ACK_TIMEOUT_MS);
+		else
+			msleep(STOP_ACK_TIMEOUT_MS);
 	}
 }
 
@@ -325,8 +328,8 @@ static int pil_mss_loadable_init(struct modem_data *drv,
 
 	q6_desc->ops = &pil_msa_mss_ops;
 
-	q6_desc->sequential_loading = of_property_read_bool(pdev->dev.of_node,
-						"qcom,sequential-fw-load");
+	/* Sony 4.4 loads modem segments sequentially; pil_msa_mba_verify_blob is not thread-safe. */
+	q6_desc->sequential_loading = true;
 	q6->reset_clk = of_property_read_bool(pdev->dev.of_node,
 							"qcom,reset-clk");
 	q6->self_auth = of_property_read_bool(pdev->dev.of_node,
@@ -502,7 +505,8 @@ static int pil_mba_mem_driver_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 	drv = dev_get_drvdata(pdev->dev.parent);
-	drv->mba_mem_dev_fixed = &pdev->dev;
+	pr_err("step76_mss: ignoring mba_mem_dev_fixed, using CMA like Sony 4.4\n");
+	(void)drv;
 	return 0;
 }
 

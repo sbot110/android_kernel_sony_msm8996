@@ -201,7 +201,7 @@ static int msm_cpp_init_bandwidth_mgr(struct cpp_device *cpp_dev)
 	rc = msm_camera_register_bus_client(cpp_dev->pdev, CAM_BUS_CLIENT_CPP);
 	if (rc < 0) {
 		pr_err("Fail to register bus client\n");
-		return -ENOENT;
+		return rc;
 	}
 
 	rc = msm_camera_update_bus_bw(CAM_BUS_CLIENT_CPP, 0, 0);
@@ -701,7 +701,12 @@ static int32_t msm_cpp_poll_rx_empty(void __iomem *cpp_base)
 	if (retry < MSM_CPP_POLL_RETRIES) {
 		CPP_LOW("Poll rx empty\n");
 	} else {
-		pr_err("Poll rx empty failed\n");
+		pr_err("Poll rx empty failed: rx_stat=0x%x tx_stat=0x%x irq_stat=0x%x oppc=0x%x sp=0x%x\n",
+			tmp,
+			msm_camera_io_r(cpp_base + MSM_CPP_MICRO_FIFO_TX_STAT),
+			msm_camera_io_r(cpp_base + MSM_CPP_MICRO_IRQGEN_STAT),
+			msm_camera_io_r(cpp_base + 0x50),
+			msm_camera_io_r(cpp_base + 0x40));
 		rc = -EINVAL;
 	}
 	return rc;
@@ -924,7 +929,7 @@ static int cpp_init_mem(struct cpp_device *cpp_dev)
 
 	if (rc < 0) {
 		pr_err("smmu get handle failed\n");
-		return -ENODEV;
+		return rc;
 	}
 
 	cpp_dev->iommu_hdl = iommu_hdl;
@@ -1103,6 +1108,18 @@ static int cpp_init_hardware(struct cpp_device *cpp_dev)
 		goto clk_failed;
 	}
 
+	{
+		struct clk *ahb_src = cpp_dev->cpp_clk[0] ?
+			clk_get_parent(cpp_dev->cpp_clk[0]) : NULL;
+
+		if (ahb_src) {
+			int min_rc = clk_set_min_rate(ahb_src, 40000000);
+
+			if (min_rc)
+				pr_warn("cpp ahb min_rate failed %d\n", min_rc);
+		}
+	}
+
 	rc = cam_config_ahb_clk(NULL, 0, CAM_AHB_CLIENT_CPP,
 			CAM_AHB_SVS_VOTE);
 	if (rc < 0) {
@@ -1205,6 +1222,13 @@ static void cpp_release_hardware(struct cpp_device *cpp_dev)
 	if (cam_config_ahb_clk(NULL, 0, CAM_AHB_CLIENT_CPP,
 		CAM_AHB_SUSPEND_VOTE) < 0)
 		pr_err("%s: failed to remove vote for AHB\n", __func__);
+	{
+		struct clk *ahb_src = cpp_dev->cpp_clk[0] ?
+			clk_get_parent(cpp_dev->cpp_clk[0]) : NULL;
+
+		if (ahb_src)
+			clk_set_min_rate(ahb_src, 0);
+	}
 	msm_camera_clk_enable(&cpp_dev->pdev->dev, cpp_dev->clk_info,
 		cpp_dev->cpp_clk, cpp_dev->num_clks, false);
 	msm_camera_regulator_disable(cpp_dev->cpp_vdd, cpp_dev->num_reg, true);
@@ -1895,7 +1919,7 @@ static void msm_cpp_do_timeout_work(struct work_struct *work)
 	if (!queue_len) {
 		pr_err("%s:%d: irq serviced after timeout.Ignore timeout\n",
 			__func__, __LINE__);
-		msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x8);
+		msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x7C8);
 		goto end;
 	}
 
@@ -1912,11 +1936,12 @@ static void msm_cpp_do_timeout_work(struct work_struct *work)
 	} else {
 		pr_debug("Firmware loading done\n");
 	}
+	msm_cpp_set_vbif_reg_values(cpp_dev);
 
 	if (!atomic_read(&cpp_timer.used)) {
 		pr_warn("Delayed trigger, IRQ serviced\n");
 		/* Do not flush queue here as it is not a fatal error */
-		msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x8);
+		msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x7C8);
 		cpp_dev->timeout_trial_cnt = 0;
 		goto end;
 	}
@@ -1925,7 +1950,7 @@ static void msm_cpp_do_timeout_work(struct work_struct *work)
 		cpp_dev->max_timeout_trial_cnt) {
 		pr_warn("Max trial reached\n");
 		msm_cpp_flush_queue_and_release_buffer(cpp_dev, queue_len);
-		msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x8);
+		msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x7C8);
 		goto end;
 	}
 
@@ -1936,7 +1961,7 @@ static void msm_cpp_do_timeout_work(struct work_struct *work)
 				queue_len);
 			msm_cpp_flush_queue_and_release_buffer(cpp_dev,
 				queue_len);
-			msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x8);
+			msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x7C8);
 			goto end;
 		}
 	}
@@ -1947,7 +1972,7 @@ static void msm_cpp_do_timeout_work(struct work_struct *work)
 	mod_timer(&cpp_timer.cpp_timer,
 		jiffies + msecs_to_jiffies(CPP_CMD_TIMEOUT_MS));
 
-	msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x8);
+	msm_cpp_set_micro_irq_mask(cpp_dev, 1, 0x7C8);
 
 	for (i = 0; i < queue_len; i++) {
 		pr_warn("Rescheduling for identity=0x%x, frame_id=%03d\n",
@@ -2078,8 +2103,13 @@ static int msm_cpp_send_frame_to_hardware(struct cpp_device *cpp_dev,
 
 		rc = msm_cpp_poll_rx_empty(cpp_dev->base);
 		if (rc) {
-			pr_err("%s:%d: Scheduling payload failed %d\n",
-				__func__, __LINE__, rc);
+			pr_err("%s:%d: Scheduling payload failed %d (fid=%u id=0x%x len=%u stripes=%u..%u hw_irq=0x%x)\n",
+				__func__, __LINE__, rc,
+				process_frame->frame_id, process_frame->identity,
+				process_frame->msg_len,
+				process_frame->first_stripe_index,
+				process_frame->last_stripe_index,
+				msm_camera_io_r(cpp_dev->cpp_hw_base + 0x10));
 			goto dequeue_frame;
 		}
 		msm_cpp_write(0x6, cpp_dev->base);
@@ -2097,8 +2127,13 @@ static int msm_cpp_send_frame_to_hardware(struct cpp_device *cpp_dev,
 				cpp_dev->base);
 		}
 		if (rc) {
-			pr_err("%s:%d: Scheduling plane info failed %d\n",
-				__func__, __LINE__, rc);
+			pr_err("%s:%d: Scheduling plane info failed %d (fid=%u id=0x%x len=%u stripes=%u..%u hw_irq=0x%x)\n",
+				__func__, __LINE__, rc,
+				process_frame->frame_id, process_frame->identity,
+				process_frame->msg_len,
+				process_frame->first_stripe_index,
+				process_frame->last_stripe_index,
+				msm_camera_io_r(cpp_dev->cpp_hw_base + 0x10));
 			goto dequeue_frame;
 		}
 		/* send stripes */
@@ -2898,7 +2933,6 @@ static int msm_cpp_cfg_frame(struct cpp_device *cpp_dev,
 		tnr_scratch_buffer0 = 0;
 		tnr_scratch_buffer1 = 0;
 	}
-
 
 	msm_cpp_update_frame_msg_phy_address(cpp_dev, new_frame,
 		in_phyaddr, out_phyaddr0, out_phyaddr1,
@@ -4488,8 +4522,29 @@ static  int msm_cpp_update_gdscr_status(struct cpp_device *cpp_dev,
 	}
 	rc = msm_camera_regulator_set_mode(cpp_dev->cpp_vdd +
 		msm_cpp_reg_idx, 1, status);
-	if (rc < 0)
+	if (rc < 0 && cpp_dev->camss_cpp_base) {
+		u32 val = msm_camera_io_r(cpp_dev->camss_cpp_base);
+
+		if (status)
+			val |= CPP_GDSCR_HW_CONTROL_ENABLE;
+		else
+			val &= ~CPP_GDSCR_HW_CONTROL_ENABLE;
+		msm_camera_io_w_mb(val, cpp_dev->camss_cpp_base);
+		udelay(1);
+		if (!status) {
+			int retry = 0;
+
+			while (!(msm_camera_io_r(cpp_dev->camss_cpp_base) &
+				 BIT(31)) && retry++ < 500)
+				udelay(1);
+			if (retry >= 500)
+				pr_warn("cpp gdscr pwr_on timeout: 0x%x\n",
+					msm_camera_io_r(cpp_dev->camss_cpp_base));
+		}
+		rc = 0;
+	} else if (rc < 0) {
 		pr_err("update cpp gdscr status failed\n");
+	}
 
 end:
 	return rc;
@@ -4621,6 +4676,11 @@ static int cpp_probe(struct platform_device *pdev)
 		goto cpp_hw_base_failed;
 	}
 
+	cpp_dev->camss_cpp_base =
+		msm_camera_get_reg_base(pdev, "camss_cpp", false);
+	if (!cpp_dev->camss_cpp_base)
+		pr_warn("failed to get camss_cpp_base\n");
+
 	cpp_dev->irq = msm_camera_get_irq(pdev, "cpp");
 	if (!cpp_dev->irq) {
 		pr_err("%s: no irq resource?\n", __func__);
@@ -4681,7 +4741,7 @@ static int cpp_probe(struct platform_device *pdev)
 
 	rc = msm_cpp_read_payload_params_from_dt(cpp_dev);
 	if (rc)
-		goto cpp_probe_init_error;
+		goto cpp_res_init_err;
 
 	if (cpp_dev->bus_master_flag)
 		rc = msm_cpp_init_bandwidth_mgr(cpp_dev);
@@ -4689,19 +4749,26 @@ static int cpp_probe(struct platform_device *pdev)
 		rc = msm_isp_init_bandwidth_mgr(NULL, ISP_CPP);
 	if (rc < 0) {
 		pr_err("%s: Bandwidth registration Failed!\n", __func__);
-		goto cpp_probe_init_error;
+		goto cpp_res_init_err;
 	}
 
 	cpp_dev->state = CPP_STATE_BOOT;
 	rc = cpp_init_hardware(cpp_dev);
 	if (rc < 0)
-		goto bus_de_init;
+		goto bus_de_init_early;
 
 	media_entity_pads_init(&cpp_dev->msm_sd.sd.entity, 0, NULL);
 	cpp_dev->msm_sd.sd.entity.function = MSM_CAMERA_SUBDEV_CPP;
 	cpp_dev->msm_sd.sd.entity.name = pdev->name;
 	cpp_dev->msm_sd.close_seq = MSM_SD_CLOSE_3RD_CATEGORY;
-	msm_sd_register(&cpp_dev->msm_sd);
+	rc = msm_sd_register(&cpp_dev->msm_sd);
+	if (rc < 0) {
+		pr_err("%s: msm_sd_register failed %d\n", __func__, rc);
+		cpp_release_hardware(cpp_dev);
+		cpp_dev->state = CPP_STATE_OFF;
+		media_entity_cleanup(&cpp_dev->msm_sd.sd.entity);
+		goto bus_de_init_early;
+	}
 	msm_cam_copy_v4l2_subdev_fops(&msm_cpp_v4l2_subdev_fops);
 	msm_cpp_v4l2_subdev_fops.unlocked_ioctl = msm_cpp_subdev_fops_ioctl;
 #ifdef CONFIG_COMPAT
@@ -4757,15 +4824,15 @@ static int cpp_probe(struct platform_device *pdev)
 	return rc;
 
 bus_de_init:
+	media_entity_cleanup(&cpp_dev->msm_sd.sd.entity);
+	msm_sd_unregister(&cpp_dev->msm_sd);
+bus_de_init_early:
 	if (cpp_dev->bus_master_flag)
 		msm_cpp_deinit_bandwidth_mgr(cpp_dev);
 	else
 		msm_isp_deinit_bandwidth_mgr(ISP_CPP);
-cpp_probe_init_error:
-	media_entity_cleanup(&cpp_dev->msm_sd.sd.entity);
-	msm_sd_unregister(&cpp_dev->msm_sd);
+cpp_res_init_err:
 get_reset_err:
-	reset_control_put(cpp_dev->micro_iface_reset);
 get_reg_err:
 	msm_camera_put_clk_info(pdev, &cpp_dev->clk_info, &cpp_dev->cpp_clk,
 		cpp_dev->num_clks);
@@ -4777,7 +4844,7 @@ vbif_base_failed:
 	msm_camera_put_reg_base(pdev, cpp_dev->base, "cpp", true);
 cpp_base_failed:
 	msm_camera_put_reg_base(pdev, cpp_dev->camss_cpp_base,
-		"camss_cpp", true);
+		"camss_cpp", false);
 
 	kfree(cpp_dev);
 	return rc;
@@ -4814,7 +4881,7 @@ static int cpp_device_remove(struct platform_device *dev)
 		msm_isp_deinit_bandwidth_mgr(ISP_CPP);
 	msm_sd_unregister(&cpp_dev->msm_sd);
 	msm_camera_put_reg_base(dev, cpp_dev->camss_cpp_base,
-		"camss_cpp", true);
+		"camss_cpp", false);
 	msm_camera_put_reg_base(dev, cpp_dev->base, "cpp", true);
 	msm_camera_put_reg_base(dev, cpp_dev->vbif_base, "cpp_vbif", false);
 	msm_camera_put_reg_base(dev, cpp_dev->cpp_hw_base, "cpp_hw", true);
@@ -4825,8 +4892,6 @@ static int cpp_device_remove(struct platform_device *dev)
 	msm_camera_unregister_bus_client(CAM_BUS_CLIENT_CPP);
 	mutex_destroy(&cpp_dev->mutex);
 	kfree(cpp_dev->work);
-
-	reset_control_put(cpp_dev->micro_iface_reset);
 
 	destroy_workqueue(cpp_dev->timer_wq);
 	kfree(cpp_dev->cpp_clk);

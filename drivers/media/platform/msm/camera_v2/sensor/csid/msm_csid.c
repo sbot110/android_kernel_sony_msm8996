@@ -1093,9 +1093,11 @@ static int32_t msm_csid_cmd32(struct csid_device *csid_dev, void *arg)
 		struct msm_camera_csid_params32 csid_params32;
 		struct msm_camera_csid_vc_cfg vc_cfg32;
 
+		memset(&csid_params, 0, sizeof(csid_params));
+		memset(&csid_params32, 0, sizeof(csid_params32));
 		if (copy_from_user(&csid_params32,
 			(void __user *)compat_ptr(arg32->cfg.csid_params),
-			sizeof(struct msm_camera_csid_params32))) {
+			offsetof(struct msm_camera_csid_params32, is_secure))) {
 			pr_err("%s: %d failed\n", __func__, __LINE__);
 			rc = -EFAULT;
 			break;
@@ -1106,7 +1108,7 @@ static int32_t msm_csid_cmd32(struct csid_device *csid_dev, void *arg)
 		csid_params.phy_sel = csid_params32.phy_sel;
 		csid_params.csi_clk = csid_params32.csi_clk;
 		csid_params.csi_3p_sel = csid_params32.csi_3p_sel;
-		csid_params.is_secure = csid_params32.is_secure;
+		csid_params.is_secure = 0;
 
 		lut_par32 = csid_params32.lut_params;
 		csid_params.lut_params.num_cid = lut_par32.num_cid;
@@ -1320,7 +1322,6 @@ static int csid_probe(struct platform_device *pdev)
 		&new_csid_dev->csid_clk, &new_csid_dev->num_clk);
 	if (rc < 0) {
 		pr_err("%s: msm_camera_get_clk_info failed\n", __func__);
-		rc = -EFAULT;
 		goto csid_no_resource;
 	}
 
@@ -1360,7 +1361,11 @@ static int csid_probe(struct platform_device *pdev)
 	media_entity_pads_init(&new_csid_dev->msm_sd.sd.entity, 0, NULL);
 	new_csid_dev->msm_sd.sd.entity.function = MSM_CAMERA_SUBDEV_CSID;
 	new_csid_dev->msm_sd.close_seq = MSM_SD_CLOSE_2ND_CATEGORY | 0x5;
-	msm_sd_register(&new_csid_dev->msm_sd);
+	rc = msm_sd_register(&new_csid_dev->msm_sd);
+	if (rc < 0) {
+		media_entity_cleanup(&new_csid_dev->msm_sd.sd.entity);
+		goto csid_invalid_irq;
+	}
 
 #ifdef CONFIG_COMPAT
 	msm_cam_copy_v4l2_subdev_fops(&msm_csid_v4l2_subdev_fops);
@@ -1373,13 +1378,13 @@ static int csid_probe(struct platform_device *pdev)
 	if (rc < 0) {
 		pr_err("%s: irq request fail\n", __func__);
 		rc = -EBUSY;
-		goto csid_invalid_irq;
+		goto csid_unregister_sd;
 	}
 	rc = msm_camera_enable_irq(new_csid_dev->irq, false);
 	if (rc < 0) {
 		pr_err("%s Error registering irq\n", __func__);
 		rc = -EBUSY;
-		goto csid_invalid_irq;
+		goto csid_unregister_sd;
 	}
 
 	if (of_device_is_compatible(new_csid_dev->pdev->dev.of_node,
@@ -1464,12 +1469,15 @@ static int csid_probe(struct platform_device *pdev)
 		pr_err("%s:%d, invalid hw version : 0x%x\n", __func__, __LINE__,
 			new_csid_dev->hw_dts_version);
 		rc = -EINVAL;
-		goto csid_invalid_irq;
+		goto csid_unregister_sd;
 	}
 
 	new_csid_dev->csid_state = CSID_POWER_DOWN;
 	return 0;
 
+csid_unregister_sd:
+	media_entity_cleanup(&new_csid_dev->msm_sd.sd.entity);
+	msm_sd_unregister(&new_csid_dev->msm_sd);
 csid_invalid_irq:
 	msm_camera_put_reg_base(pdev, new_csid_dev->base, "csid", true);
 csid_invalid_vreg_data:

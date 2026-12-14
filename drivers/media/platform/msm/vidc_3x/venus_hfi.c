@@ -3869,13 +3869,14 @@ static int __init_resources(struct venus_hfi_device *device,
 	rc = __init_regulators(device);
 	if (rc) {
 		dprintk(VIDC_ERR, "Failed to get all regulators\n");
-		return -ENODEV;
+		return rc == -EPROBE_DEFER ? rc : -ENODEV;
 	}
 
 	rc = __init_clocks(device);
 	if (rc) {
 		dprintk(VIDC_ERR, "Failed to init clocks\n");
-		rc = -ENODEV;
+		if (rc != -EPROBE_DEFER)
+			rc = -ENODEV;
 		goto err_init_clocks;
 	}
 
@@ -3906,13 +3907,14 @@ static int __early_init_resources(struct venus_hfi_device *device,
 	rc = __init_regulators(device);
 	if (rc) {
 		dprintk(VIDC_ERR, "Failed to get all regulators\n");
-		return -ENODEV;
+		return rc == -EPROBE_DEFER ? rc : -ENODEV;
 	}
 
 	rc = __init_clocks(device);
 	if (rc) {
 		dprintk(VIDC_ERR, "Failed to init clocks\n");
-		rc = -ENODEV;
+		if (rc != -EPROBE_DEFER)
+			rc = -ENODEV;
 		goto err_init_clocks;
 	}
 
@@ -4607,7 +4609,9 @@ void venus_hfi_delete_device(void *device)
 			destroy_workqueue(close->vidc_workq);
 			destroy_workqueue(close->venus_pm_workq);
 			free_irq(dev->hal_data->irq, close);
-			iounmap(dev->hal_data->register_base);
+			if (dev->res && dev->res->pdev)
+				devm_iounmap(&dev->res->pdev->dev,
+					dev->hal_data->register_base);
 			kfree(close->hal_data);
 			kfree(close->response_pkt);
 			kfree(close);
@@ -4623,6 +4627,10 @@ static int venus_hfi_core_early_init(void *device)
 
 	mutex_lock(&dev->lock);
 	rc = __early_init_resources(dev, dev->res);
+	if (rc) {
+		mutex_unlock(&dev->lock);
+		return rc;
+	}
 	rc = __venus_early_power_on(device);
 	mutex_unlock(&dev->lock);
 	return rc;

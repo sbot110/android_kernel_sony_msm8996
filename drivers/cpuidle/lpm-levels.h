@@ -33,6 +33,7 @@ struct lpm_cpu_level {
 	bool use_bc_timer;
 	struct power_params pwr;
 	unsigned int psci_id;
+	bool hyp_psci;
 	bool is_reset;
 	int reset_level;
 };

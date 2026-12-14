@@ -36,9 +36,19 @@ struct compat_ion_old_allocation_data {
 #define COMPAT_ION_IOC_ALLOC _IOWR(ION_IOC_MAGIC, 0, \
 				struct compat_ion_old_allocation_data)
 
+struct compat_ion_custom_data {
+	compat_uint_t cmd;
+	compat_uptr_t arg;
+};
+
+#define COMPAT_ION_IOC_CUSTOM _IOWR(ION_IOC_MAGIC, 6, \
+				struct compat_ion_custom_data)
+
 long compat_ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	if (cmd == COMPAT_ION_IOC_ALLOC)
 		return ion_legacy_compat_alloc(filp, arg);
+	if (cmd == COMPAT_ION_IOC_CUSTOM)
+		return ion_legacy_compat_custom(filp, arg);
 	return ion_ioctl(filp, cmd, (unsigned long)compat_ptr(arg));
 }

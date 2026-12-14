@@ -343,12 +343,15 @@ int pil_mss_shutdown(struct pil_desc *pil)
 			drv->axi_halt_base + MSS_NC_HALT_BASE);
 	}
 
+	pr_err("step79_ssr: pil_mss_shutdown start (booted=%d alt_reset=%d)\n",
+	       drv->is_booted, !!drv->alt_reset);
 	if (drv->axi_halt_q6)
 		pil_q6v5_halt_axi_port(pil, drv->axi_halt_q6);
 	if (drv->axi_halt_mss)
 		pil_q6v5_halt_axi_port(pil, drv->axi_halt_mss);
 	if (drv->axi_halt_nc)
 		pil_q6v5_halt_axi_port(pil, drv->axi_halt_nc);
+	pr_err("step79_ssr: pil_mss_shutdown ports halted\n");
 
 	/*
 	 * Software workaround to avoid high MX current during LPASS/MSS
@@ -363,22 +366,32 @@ int pil_mss_shutdown(struct pil_desc *pil)
 									ret);
 	}
 
-	pil_mss_pdc_sync(drv, true);
-	/* Wait 6 32kHz sleep cycles for PDC SYNC true */
-	udelay(200);
-	pil_mss_restart_reg(drv, 1);
-	/* Wait 6 32kHz sleep cycles for reset */
-	udelay(200);
-	ret =  pil_mss_restart_reg(drv, 0);
-	/* Wait 6 32kHz sleep cycles for reset false */
-	udelay(200);
-	pil_mss_pdc_sync(drv, false);
+	if (drv->alt_reset) {
+		pil_mss_pdc_sync(drv, true);
+		/* Wait 6 32kHz sleep cycles for PDC SYNC true */
+		udelay(200);
+		pil_mss_restart_reg(drv, 1);
+		/* Wait 6 32kHz sleep cycles for reset */
+		udelay(200);
+		ret = pil_mss_restart_reg(drv, 0);
+		/* Wait 6 32kHz sleep cycles for reset false */
+		udelay(200);
+		pil_mss_pdc_sync(drv, false);
+	} else {
+		/* MSM8996: assert and hold MSS reset during shutdown (Sony 4.4) */
+		ret = pil_mss_restart_reg(drv, 1);
+	}
+	pr_err("step79_ssr: pil_mss_shutdown restart_reg ret=%d\n", ret);
 
 	if (drv->is_booted) {
 		pil_mss_disable_clks(drv);
 		pil_mss_power_down(drv);
 		drv->is_booted = false;
 	}
+
+	if (drv->mx_spike_wa && drv->ahb_clk_vote)
+		clk_disable_unprepare(drv->ahb_clk);
+	pr_err("step79_ssr: pil_mss_shutdown done\n");
 
 	return ret;
 }
@@ -542,9 +555,13 @@ static int pil_mss_mem_setup(struct pil_desc *pil,
 	desc.args[1] = addr;
 	desc.args[2] = size;
 	desc.arginfo = SCM_ARGS(3);
+	pr_debug("step75_mss: mem_setup scm_call2 start pas=%u addr=%pa sz=%zx\n",
+		 md->pas_id, &addr, size);
 	ret = scm_call2(SCM_SIP_FNID(SCM_SVC_PIL, PAS_MEM_SETUP_CMD),
 			&desc);
 	scm_ret = desc.ret[0];
+	pr_debug("step75_mss: mem_setup scm_call2 ret=%d scm_ret=%u\n",
+		 ret, scm_ret);
 
 	if (ret)
 		return ret;
@@ -620,6 +637,7 @@ static int pil_mss_reset(struct pil_desc *pil)
 	mb();
 
 	dev_info(pil->dev, "step40: pil_q6v5_reset\n");
+	msleep(150);
 	ret = pil_q6v5_reset(pil);
 	if (ret)
 		goto err_q6v5_reset;
@@ -685,7 +703,7 @@ int pil_mss_reset_load_mba(struct pil_desc *pil)
 
 	arch_setup_dma_ops(dma_dev, 0, 0, NULL, 0);
 
-	dma_dev->coherent_dma_mask = DMA_BIT_MASK(sizeof(dma_addr_t) * 8);
+	dma_dev->coherent_dma_mask = DMA_BIT_MASK(32);
 
 	md->attrs_dma = 0;
 	md->attrs_dma |= DMA_ATTR_SKIP_ZEROING;
@@ -749,8 +767,11 @@ int pil_mss_reset_load_mba(struct pil_desc *pil)
 	}
 
 	if (pil->subsys_vmid > 0) {
+		pr_debug("step75_mss: mba assign_to_subsys start %pa sz=%zx\n",
+			 &drv->mba_dp_phys, drv->mba_dp_size);
 		ret = pil_assign_mem_to_subsys(pil, drv->mba_dp_phys,
 							drv->mba_dp_size);
+		pr_debug("step75_mss: mba assign_to_subsys ret=%d\n", ret);
 		if (ret) {
 			pr_err("scm_call to unprotect MBA and DP mem failed(rc:%d)\n",
 									ret);
@@ -867,7 +888,7 @@ static int pil_msa_auth_modem_mdt(struct pil_desc *pil, const u8 *metadata,
 	unsigned long attrs = 0;
 
 	trace_pil_func(__func__);
-	dma_dev->coherent_dma_mask = DMA_BIT_MASK(sizeof(dma_addr_t) * 8);
+	dma_dev->coherent_dma_mask = DMA_BIT_MASK(32);
 	attrs |= DMA_ATTR_SKIP_ZEROING;
 	attrs |= DMA_ATTR_STRONGLY_ORDERED;
 	/* Make metadata physically contiguous and 4K aligned. */
@@ -878,13 +899,17 @@ static int pil_msa_auth_modem_mdt(struct pil_desc *pil, const u8 *metadata,
 		ret = -ENOMEM;
 		goto fail;
 	}
+	pr_debug("step65_mss: auth_mdt alloc ok mdata_phys=%pa size=%zu\n",
+		 &mdata_phys, size);
 	memcpy(mdata_virt, metadata, size);
 	/* wmb() ensures copy completes prior to starting authentication. */
 	wmb();
 
 	if (pil->subsys_vmid > 0) {
+		pr_debug("step65_mss: auth_mdt assign_to_subsys start\n");
 		ret = pil_assign_mem_to_subsys(pil, mdata_phys,
 							ALIGN(size, SZ_4K));
+		pr_debug("step65_mss: auth_mdt assign_to_subsys ret=%d\n", ret);
 		if (ret) {
 			pr_err("scm_call to unprotect modem metadata mem failed(rc:%d)\n",
 									ret);
@@ -899,10 +924,13 @@ static int pil_msa_auth_modem_mdt(struct pil_desc *pil, const u8 *metadata,
 
 	/* Pass address of meta-data to the MBA and perform authentication */
 	writel_relaxed(mdata_phys, drv->rmb_base + RMB_PMI_META_DATA);
+	pr_debug("step75_mss: auth_mdt sending CMD_META_DATA_READY\n");
 	writel_relaxed(CMD_META_DATA_READY, drv->rmb_base + RMB_MBA_COMMAND);
+	pr_debug("step65_mss: auth_mdt CMD_META_DATA_READY sent, polling\n");
 	ret = readl_poll_timeout(drv->rmb_base + RMB_MBA_STATUS, status,
 			status == STATUS_META_DATA_AUTH_SUCCESS || status < 0,
 			POLL_INTERVAL_US, val);
+	pr_debug("step65_mss: auth_mdt poll ret=%d status=%d\n", ret, status);
 	if (ret) {
 		dev_err(pil->dev, "MBA authentication of headers timed out(rc:%d)\n",
 								ret);
@@ -912,8 +940,11 @@ static int pil_msa_auth_modem_mdt(struct pil_desc *pil, const u8 *metadata,
 		ret = -EINVAL;
 	}
 
-	if (pil->subsys_vmid > 0)
+	if (pil->subsys_vmid > 0) {
+		pr_debug("step65_mss: auth_mdt assign_to_linux start\n");
 		pil_assign_mem_to_linux(pil, mdata_phys, ALIGN(size, SZ_4K));
+		pr_debug("step65_mss: auth_mdt assign_to_linux done\n");
+	}
 
 	dma_free_attrs(dma_dev, size, mdata_virt, mdata_phys, attrs);
 
@@ -961,6 +992,8 @@ static int pil_msa_mba_verify_blob(struct pil_desc *pil, phys_addr_t phy_addr,
 
 	/* Begin image authentication */
 	if (img_length == 0) {
+		pr_debug("step65_mss: verify_blob first seg=%pa sz=%zx\n",
+			 &phy_addr, size);
 		writel_relaxed(phy_addr, drv->rmb_base + RMB_PMI_CODE_START);
 		writel_relaxed(CMD_LOAD_READY, drv->rmb_base + RMB_MBA_COMMAND);
 	}
@@ -988,8 +1021,11 @@ static int pil_msa_mba_auth(struct pil_desc *pil)
 	u64 val = is_timeout_disabled() ? 0 : modem_auth_timeout_ms * 1000;
 
 	/* Wait for all segments to be authenticated or an error to occur */
+	pr_debug("step65_mss: mba_auth polling RMB_MBA_STATUS (code_len=0x%x)\n",
+		 readl_relaxed(drv->rmb_base + RMB_PMI_CODE_LENGTH));
 	ret = readl_poll_timeout(drv->rmb_base + RMB_MBA_STATUS, status,
 		status == STATUS_AUTH_COMPLETE || status < 0, 50, val);
+	pr_debug("step65_mss: mba_auth poll ret=%d status=%d\n", ret, status);
 	if (ret) {
 		dev_err(pil->dev, "MBA authentication of image timed out(rc:%d)\n",
 									ret);

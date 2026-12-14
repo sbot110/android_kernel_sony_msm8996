@@ -467,9 +467,18 @@ static void iommu_dma_free_iova(struct iommu_dma_cookie *cookie,
 static void __iommu_dma_unmap(struct iommu_domain *domain, dma_addr_t dma_addr,
 		size_t size)
 {
-	struct iommu_dma_cookie *cookie = domain->iova_cookie;
-	struct iova_domain *iovad = &cookie->iovad;
-	size_t iova_off = iova_offset(iovad, dma_addr);
+	struct iommu_dma_cookie *cookie;
+	struct iova_domain *iovad;
+	size_t iova_off;
+
+	if (unlikely(!domain || !domain->iova_cookie)) {
+		WARN_ON_ONCE(1);
+		return;
+	}
+
+	cookie = domain->iova_cookie;
+	iovad = &cookie->iovad;
+	iova_off = iova_offset(iovad, dma_addr);
 
 	dma_addr -= iova_off;
 	size = iova_align(iovad, size + iova_off);

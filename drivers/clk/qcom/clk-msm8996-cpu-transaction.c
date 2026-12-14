@@ -197,31 +197,75 @@ int msm8996_cpu_transaction_bootstrap(struct msm8996_cpu_transaction *txn)
 		goto out;
 	}
 	ret = txn->ops->enter(txn->data);
-	if (ret)
+	if (ret) {
+#ifdef __KERNEL__
+		pr_warn("msm8996-txn: bootstrap enter failed: %d\n", ret);
+#endif
 		goto out;
+	}
 	txn->guarded = true;
 	ret = txn->ops->read_rate(txn->data, &rate);
 	if (!ret)
 		ret = msm8996_cpu_lookup(txn, rate, true, &txn->active_plan);
 	if (ret) {
+#ifdef __KERNEL__
+		pr_warn("msm8996-txn: bootstrap read/lookup rate=%lu failed: %d\n",
+			rate, ret);
+#endif
 		txn->ops->leave(txn->data);
 		txn->guarded = false;
 		goto out;
 	}
 	txn->have_plan = true;
 	ret = msm8996_cpu_safe_rate(txn, rate, &safe);
-	if (!ret)
+	if (!ret) {
 		ret = txn->ops->safe(txn->data, safe);
-	if (!ret)
+#ifdef __KERNEL__
+		if (ret)
+			pr_warn("msm8996-txn: bootstrap safe(%lu) failed: %d\n",
+				safe, ret);
+#endif
+	}
+	if (!ret) {
 		ret = msm8996_cpu_verify_rate(txn, safe);
-	if (!ret)
+#ifdef __KERNEL__
+		if (ret)
+			pr_warn("msm8996-txn: bootstrap verify_safe(%lu) failed: %d\n",
+				safe, ret);
+#endif
+	}
+	if (!ret) {
 		ret = msm8996_cpu_vote(txn, txn->active, &txn->active_plan, true);
-	if (!ret)
+#ifdef __KERNEL__
+		if (ret)
+			pr_warn("msm8996-txn: bootstrap vote(lvl=%u) failed: %d\n",
+				txn->active_plan.level, ret);
+#endif
+	}
+	if (!ret) {
 		ret = txn->ops->power_ready(txn->data);
-	if (!ret)
+#ifdef __KERNEL__
+		if (ret)
+			pr_warn("msm8996-txn: bootstrap power_ready failed: %d\n",
+				ret);
+#endif
+	}
+	if (!ret) {
 		ret = txn->ops->program(txn->data, &txn->active_plan);
-	if (!ret)
+#ifdef __KERNEL__
+		if (ret)
+			pr_warn("msm8996-txn: bootstrap program(%lu) failed: %d\n",
+				txn->active_plan.rate, ret);
+#endif
+	}
+	if (!ret) {
 		ret = msm8996_cpu_verify_rate(txn, txn->active_plan.rate);
+#ifdef __KERNEL__
+		if (ret)
+			pr_warn("msm8996-txn: bootstrap verify_prog(%lu) failed: %d\n",
+				txn->active_plan.rate, ret);
+#endif
+	}
 	if (ret) {
 		ret = msm8996_cpu_abort(txn, ret);
 		goto out;

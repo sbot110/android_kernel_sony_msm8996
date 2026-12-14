@@ -9,6 +9,7 @@
 #include <linux/device.h>
 #include <linux/slab.h>
 #include <linux/genalloc.h>
+#include <linux/of.h>
 #include <asm/cacheflush.h>
 
 #include <soc/qcom/scm.h>
@@ -127,6 +128,9 @@ static int32_t qtee_shmbridge_enable(bool enable)
 #ifdef CONFIG_ARCH_SDM845
 	return ret;
 #endif
+
+	if (of_machine_is_compatible("qcom,msm8996"))
+		return -EOPNOTSUPP;
 
 	desc.arginfo = TZ_SHM_BRIDGE_ENABLE_PARAM_ID;
 	ret = scm_call2(TZ_SHM_BRIDGE_ENABLE, &desc);

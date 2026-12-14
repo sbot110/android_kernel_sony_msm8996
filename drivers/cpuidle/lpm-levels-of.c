@@ -458,7 +458,11 @@ static int parse_cpu_mode(struct device_node *n, struct lpm_cpu_level *l)
 		return ret;
 	}
 
-	return lpm_of_read_u32(n, "qcom,psci-cpu-mode", &l->psci_id, true);
+	ret = lpm_of_read_u32(n, "qcom,psci-cpu-mode", &l->psci_id, true);
+	if (!ret)
+		l->hyp_psci = of_property_read_bool(n, "qcom,hyp-psci");
+
+	return ret;
 }
 
 static int get_cpumask_for_node(struct device_node *node, struct cpumask *mask)

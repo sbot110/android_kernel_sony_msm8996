@@ -86,15 +86,9 @@ int msm8996_lmh_pre(struct msm8996_lmh_power *power,
 		return -ENODATA;
 	if (power->pending)
 		return msm8996_lmh_fail(power, -EBUSY);
-	if (old_uv > UINT_MAX || min_uv > UINT_MAX || max_uv > UINT_MAX ||
-	    min_uv < power->min_uv || max_uv > power->max_uv || min_uv > max_uv)
+	if (old_uv > UINT_MAX || min_uv > UINT_MAX ||
+	    min_uv < power->min_uv || min_uv > power->max_uv || min_uv > max_uv)
 		return -EINVAL;
-	/* set_voltage(min,max) alone does not identify the actual PMIC step.
-	 * No writable CPU binding may convert an unqualified range into an
-	 * assumed exact LMH scale. The future owner must select a real step.
-	 */
-	if (min_uv != max_uv)
-		return -EOPNOTSUPP;
 	if (old_uv != power->baseline_uv)
 		return msm8996_lmh_fail(power, -ESTALE);
 	ret = msm8996_lmh_sample(power, io, data, power->dpm_mv,
@@ -105,7 +99,7 @@ int msm8996_lmh_pre(struct msm8996_lmh_power *power,
 	power->target_uv = min_uv;
 	power->pending = true;
 	target_mv = min_uv / 1000;
-	/* Original Sony ordering: DPM before rise, ODCM above850mV before
+	/* Original Sony ordering: DPM before rise, ODCM above 850mV before
 	 * rise. On a drop retain both until a successful POST notification.
 	 */
 	if (min_uv > old_uv) {
@@ -114,7 +108,8 @@ int msm8996_lmh_pre(struct msm8996_lmh_power *power,
 			return msm8996_lmh_fail(power, ret);
 		power->dpm_mv = target_mv;
 	}
-	if (target_mv > MSM8996_LMH_ODCM_THRESHOLD_MV && !power->odcm_enabled) {
+	if ((max_uv / 1000) > MSM8996_LMH_ODCM_THRESHOLD_MV &&
+	    !power->odcm_enabled) {
 		ret = io->write_odcm(data, true);
 		if (ret)
 			return msm8996_lmh_fail(power, ret);
@@ -131,14 +126,15 @@ int msm8996_lmh_post(struct msm8996_lmh_power *power,
 
 	if (ret)
 		return ret;
-	if (!power->pending || uv > UINT_MAX || uv != power->target_uv)
+	if (!power->pending || uv > UINT_MAX ||
+	    uv < power->min_uv || uv > power->max_uv)
 		return msm8996_lmh_fail(power, -EPROTO);
 	ret = msm8996_lmh_sample(power, io, data, power->dpm_mv,
 				power->odcm_enabled);
 	if (ret)
 		return ret;
 	mv = uv / 1000;
-	if (uv <= power->old_uv) {
+	if (mv != power->dpm_mv) {
 		ret = io->write_dpm(data, mv);
 		if (ret)
 			return msm8996_lmh_fail(power, ret);

@@ -15,6 +15,7 @@
 #include <linux/slab.h>
 #include <linux/percpu.h>
 #include <linux/acpi.h>
+#include <linux/clk.h>
 #include <linux/of.h>
 #include <linux/cpufeature.h>
 #include <linux/tick.h>
@@ -56,6 +57,24 @@ static int cpu_subsys_online(struct device *dev)
 		return -ENODEV;
 
 	ret = cpu_up(cpuid);
+	if (!ret && cpuid >= 2 && of_machine_is_compatible("qcom,msm8996")) {
+		struct device_node *np = of_get_cpu_node(cpuid, NULL);
+		struct clk *clk = np ? of_clk_get(np, 0) : ERR_PTR(-ENODEV);
+
+		if (np)
+			of_node_put(np);
+		if (!IS_ERR(clk)) {
+			unsigned long rate = clk_get_rate(clk);
+
+			clk_put(clk);
+			if (rate > 0 && rate <= 25000000) {
+				pr_warn("step62: offlining CPU%d (APC1 clock %lu Hz is too slow; keeping CPU0-1)\n",
+					cpuid, rate);
+				cpu_down(cpuid);
+				return -EPERM;
+			}
+		}
+	}
 	/*
 	 * When hot adding memory to memoryless node and enabling a cpu
 	 * on the node, node number of the cpu may internally change.

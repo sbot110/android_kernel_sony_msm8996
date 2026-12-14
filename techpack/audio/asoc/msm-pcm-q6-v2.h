@@ -113,6 +113,7 @@ struct output_meta_data_st {
 
 struct msm_plat_data {
 	int perf_mode;
+	bool avs_ver;
 	struct snd_pcm *pcm;
 	struct msm_pcm_ch_map *ch_map[MSM_FRONTEND_DAI_MAX];
 	struct snd_pcm *pcm_device[MSM_FRONTEND_DAI_MM_SIZE];

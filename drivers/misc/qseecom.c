@@ -687,6 +687,7 @@ static int qseecom_scm_call2(uint32_t svc_id, uint32_t tz_cmd_id,
 		case QSEOS_REGISTER_LISTENER: {
 			struct qseecom_register_listener_ireq *req;
 			struct qseecom_register_listener_64bit_ireq *req_64bit;
+			static bool smcinvoke_checked;
 
 			desc.arginfo =
 				TZ_OS_REGISTER_LISTENER_ID_PARAM_ID;
@@ -704,12 +705,25 @@ static int qseecom_scm_call2(uint32_t svc_id, uint32_t tz_cmd_id,
 				desc.args[1] = req_64bit->sb_ptr;
 				desc.args[2] = req_64bit->sb_len;
 			}
-			qseecom.smcinvoke_support = true;
-			smc_id = TZ_OS_REGISTER_LISTENER_SMCINVOKE_ID;
-			ret = __qseecom_scm_call2_locked(smc_id, &desc);
-			if (ret) {
-				/* smcinvoke is not supported */
-				qseecom.smcinvoke_support = false;
+			if (!smcinvoke_checked) {
+				smcinvoke_checked = true;
+				if (of_machine_is_compatible("qcom,msm8996")) {
+					qseecom.smcinvoke_support = false;
+				} else {
+					qseecom.smcinvoke_support = true;
+					smc_id =
+					TZ_OS_REGISTER_LISTENER_SMCINVOKE_ID;
+					ret = __qseecom_scm_call2_locked(
+								smc_id, &desc);
+					if (ret)
+						qseecom.smcinvoke_support =
+									false;
+				}
+			} else if (qseecom.smcinvoke_support) {
+				smc_id = TZ_OS_REGISTER_LISTENER_SMCINVOKE_ID;
+				ret = __qseecom_scm_call2_locked(smc_id, &desc);
+			}
+			if (!qseecom.smcinvoke_support) {
 				smc_id = TZ_OS_REGISTER_LISTENER_ID;
 				ret = __qseecom_scm_call2_locked(smc_id, &desc);
 			}
@@ -2847,6 +2861,13 @@ static int qseecom_load_app(struct qseecom_dev_handle *data, void __user *argp)
 	ret = __qseecom_check_app_exists(req, &app_id);
 	if (ret < 0)
 		goto loadapp_err;
+
+	if (!app_id && !strcmp(load_img_req.img_name, "keymaste")) {
+		strlcpy(req.app_name, "keymaster", MAX_APP_NAME_SIZE);
+		ret = __qseecom_check_app_exists(req, &app_id);
+		if (ret < 0)
+			goto loadapp_err;
+	}
 
 	if (app_id) {
 		pr_debug("App id %d (%s) already exists\n", app_id,

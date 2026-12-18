@@ -566,6 +566,9 @@ int mdss_dsi_panel_driver_power_off(struct mdss_panel_data *pdata)
 
 	ret += mdss_dsi_panel_driver_vreg_ctrl(ctrl_pdata, "vddio", false);
 
+	mdss_dsi_panel_driver_set_gpio(ctrl_pdata,
+		(spec_pdata->disp_vddio_gpio), false, 1);
+
 	ret += mdss_dsi_panel_driver_vreg_ctrl(ctrl_pdata, "touch-avdd", false);
 
 	if (ret)
@@ -743,6 +746,8 @@ int mdss_dsi_panel_driver_power_on(struct mdss_panel_data *pdata)
 	}
 
 	ret += mdss_dsi_panel_driver_vreg_ctrl(ctrl_pdata, "touch-avdd", true);
+	mdss_dsi_panel_driver_gpio_output(ctrl_pdata,
+		(spec_pdata->disp_vddio_gpio), true, 0);
 	ret += mdss_dsi_panel_driver_vreg_ctrl(ctrl_pdata, "vddio", true);
 
 	mdss_dsi_panel_driver_gpio_output(ctrl_pdata,

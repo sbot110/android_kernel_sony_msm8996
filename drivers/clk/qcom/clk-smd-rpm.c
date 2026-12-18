@@ -223,10 +223,6 @@ static int clk_smd_rpm_set_rate_state(struct clk_smd_rpm *r, int state,
 		ret = msm_rpm_send_message(state, r->rpm_res_type,
 					   r->rpm_clk_id, &req, 1);
 	}
-	if (r->rpm && ret)
-		pr_err("step90_rpmcc: write fail %s type=0x%x id=0x%x key=0x%x state=%d rate=%u active_only=%d ret=%d\n",
-		       tag, r->rpm_res_type, r->rpm_clk_id,
-		       r->rpm_key, state, rate, r->active_only, ret);
 	if (ret)
 		return ret;
 
@@ -363,8 +359,10 @@ static int clk_smd_rpm_set_rate(struct clk_hw *hw, unsigned long rate,
 
 	mutex_lock(&rpm_smd_clk_lock);
 
-	if (!r->enabled)
+	if (!r->enabled) {
+		r->rate = rate;
 		goto out;
+	}
 
 	to_active_sleep(r, rate, &this_rate, &this_sleep_rate);
 
@@ -1341,8 +1339,6 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 	}
 
 	for (i = 0; i <= desc->num_rpm_clks; i++) {
-		struct clk_smd_rpm *r;
-
 		if (!hw_clks[i]) {
 			clks[i] = ERR_PTR(-ENOENT);
 			continue;
@@ -1351,31 +1347,33 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		ret = clk_smd_rpm_handoff(hw_clks[i]);
 		if (ret)
 			goto err;
+	}
 
-		r = to_clk_smd_rpm(hw_clks[i]);
-		if (is_msm8996 &&
-		    ((r->rpm_res_type == QCOM_SMD_RPM_CLK_BUF_A &&
-		      r->rpm_clk_id == 0xb) ||
-		     (r->rpm_res_type == QCOM_SMD_RPM_MISC_CLK &&
-		      r->rpm_clk_id == 1) ||
-		     (r->rpm_res_type == QCOM_SMD_RPM_BUS_CLK &&
-		      r->rpm_clk_id == 0) ||
-		     r->rpm_res_type == QCOM_SMD_RPM_IPA_CLK)) {
-			r->rpm = rpm;
-			if (r->peer)
-				r->peer->rpm = rpm;
-			if (r->rpm_res_type == QCOM_SMD_RPM_CLK_BUF_A &&
-			    r->rpm_clk_id == 0xb) {
-				r->enabled = false;
-				*r->last_active_set_vote = 0;
-				*r->last_sleep_set_vote = 0;
-			} else {
+	if (is_msm8996) {
+		for (i = 0; i <= desc->num_rpm_clks; i++) {
+			struct clk_smd_rpm *r;
+
+			if (!hw_clks[i])
+				continue;
+
+			r = to_clk_smd_rpm(hw_clks[i]);
+			if ((r->rpm_res_type == QCOM_SMD_RPM_CLK_BUF_A &&
+			     r->rpm_clk_id == 0xb) ||
+			    (r->rpm_res_type == QCOM_SMD_RPM_MISC_CLK &&
+			     r->rpm_clk_id == 1) ||
+			    (r->rpm_res_type == QCOM_SMD_RPM_BUS_CLK &&
+			     r->rpm_clk_id == 0) ||
+			    r->rpm_res_type == QCOM_SMD_RPM_MMAXI_CLK ||
+			    r->rpm_res_type == QCOM_SMD_RPM_IPA_CLK) {
+				r->rpm = rpm;
 				r->enabled = false;
 				if (r->rpm_res_type == QCOM_SMD_RPM_BUS_CLK &&
 				    r->rpm_clk_id == 0)
 					r->rate = 19200000;
 				else if (r->rpm_res_type == QCOM_SMD_RPM_IPA_CLK)
 					r->rate = 75000000;
+				else if (r->rpm_res_type == QCOM_SMD_RPM_MMAXI_CLK)
+					r->rate = 100000000;
 				*r->last_active_set_vote = 0;
 				*r->last_sleep_set_vote = 0;
 			}
@@ -1394,9 +1392,6 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 	}
 
 	ret = clk_smd_rpm_enable_scaling(is_msm8996 ? rpm : NULL);
-	if (is_msm8996)
-		dev_info(&pdev->dev,
-			 "step90_rpmcc: bimc+enable_scaling ret=%d\n", ret);
 	if (ret)
 		goto err;
 
@@ -1421,8 +1416,6 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		goto err;
 
 	if (is_msm8996) {
-		int pnoc_set_ret, pnoc_en_ret;
-
 		msm8996_ce1_clk.rpm = rpm;
 		msm8996_ce1_a_clk.rpm = rpm;
 		ret = clk_set_rate(msm8996_ce1_clk.hw.clk, 85710000);
@@ -1433,12 +1426,14 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		if (ret)
 			dev_warn(&pdev->dev,
 				 "failed to keep ce1_clk enabled (%d)\n", ret);
-		pnoc_set_ret = clk_set_rate(msm8996_pcnoc_a_clk.hw.clk,
-					    19200000);
-		pnoc_en_ret = clk_prepare_enable(msm8996_pcnoc_a_clk.hw.clk);
-		dev_info(&pdev->dev,
-			 "step90_rpmcc: pnoc_rate=%d pnoc_en=%d\n",
-			 pnoc_set_ret, pnoc_en_ret);
+		ret = clk_set_rate(msm8996_pcnoc_a_clk.hw.clk, 19200000);
+		if (ret)
+			dev_warn(&pdev->dev,
+				 "failed to set pnoc_a_clk rate (%d)\n", ret);
+		ret = clk_prepare_enable(msm8996_pcnoc_a_clk.hw.clk);
+		if (ret)
+			dev_warn(&pdev->dev,
+				 "failed to keep pnoc_a_clk enabled (%d)\n", ret);
 	} else if (is_bengal || is_scuba) {
 		/*
 		 * Keep an active vote on CXO in case no other driver

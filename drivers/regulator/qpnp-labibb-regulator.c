@@ -1519,7 +1519,7 @@ static int qpnp_lab_psrr_parse_dt_config(struct qpnp_labibb *labibb,
 		}
 	}
 
-	return rc;
+	return 0;
 }
 
 static int qpnp_lab_rdson_nfet_config(struct qpnp_labibb *labibb, u32 tmp)

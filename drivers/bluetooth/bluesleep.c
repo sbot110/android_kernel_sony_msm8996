@@ -49,6 +49,7 @@
 #include <linux/platform_device.h>
 
 #include <linux/atomic.h>
+#include <linux/delay.h>
 #include <linux/irq.h>
 #include <linux/ioport.h>
 #include <linux/param.h>
@@ -249,7 +250,8 @@ static void bluesleep_sleep_work(struct work_struct *work)
 			set_bit(BT_ASLEEP, &flags);
 			enable_wakeup_irq(1);
 			/*Deactivating UART */
-			hsuart_power(HS_UART_OFF);
+			if (atomic_read(&uart_is_on) == 1)
+				hsuart_power(HS_UART_OFF);
 			/* UART clk is not turned off immediately. Release
 			 * wakelock after 500 ms.
 			 */
@@ -311,6 +313,7 @@ void bluesleep_outgoing_data(void)
 {
 	unsigned long irq_flags;
 	int power_on_uart = 0;
+	int woke_bt = 0;
 
 	if (!bsi)
 		return;
@@ -330,13 +333,15 @@ void bluesleep_outgoing_data(void)
 		if (bsi->has_ext_wake == 1)
 			gpio_set_value(bsi->ext_wake, 1);
 		clear_bit(BT_EXT_WAKE, &flags);
+		woke_bt = 1;
 	}
 
-	if (test_bit(BT_ASLEEP, &flags)) {
+	if (test_bit(BT_ASLEEP, &flags) || atomic_read(&uart_is_on) == 0) {
 		if (debug_mask & DEBUG_SUSPEND)
 			pr_err("waking up...\n");
 		__pm_stay_awake(bsi->wake_lock);
-		clear_bit(BT_ASLEEP, &flags);
+		if (test_and_clear_bit(BT_ASLEEP, &flags))
+			woke_bt = 1;
 		power_on_uart = 1;
 	}
 
@@ -346,6 +351,10 @@ void bluesleep_outgoing_data(void)
 
 	if (power_on_uart == 1)
 		hsuart_power(HS_UART_ON);
+
+	/* Give BCM43xx time to wake UART RX after BT_WAKE assertion */
+	if (woke_bt == 1)
+		usleep_range(15000, 20000);
 }
 EXPORT_SYMBOL(bluesleep_outgoing_data);
 

@@ -2648,6 +2648,11 @@ dhd_bus_cmn_readshared(dhd_bus_t *bus, void* data, uint8 type, uint16 ringid)
 {
 	ulong tcm_offset;
 
+	if (bus->is_linkdown) {
+		DHD_ERROR(("%s: PCIe link was down\n", __FUNCTION__));
+		return;
+	}
+
 	switch (type) {
 		case RING_WR_UPD:
 			tcm_offset = bus->ring_sh[ringid].ring_state_w;
@@ -4004,6 +4009,25 @@ dhdpcie_bus_suspend(struct dhd_bus *bus, bool state)
 		bus->dhd->dhd_bus_busy_state |= DHD_BUS_BUSY_IN_RESUME;
 		DHD_GENERAL_UNLOCK(bus->dhd, flags);
 		rc = dhdpcie_pci_suspend_resume(bus, state);
+		if (rc < 0 || bus->is_linkdown) {
+			DHD_ERROR(("%s: PCIe resume failed (%d, linkdown=%d), marking bus down\n",
+				__FUNCTION__, rc, bus->is_linkdown));
+			bus->suspended = FALSE;
+			DHD_GENERAL_LOCK(bus->dhd, flags);
+			bus->dhd->busstate = DHD_BUS_DOWN;
+			bus->dhd->dhd_bus_busy_state &= ~DHD_BUS_BUSY_IN_RESUME;
+#ifdef DHD_PCIE_RUNTIMEPM
+			if (bus->dhd->dhd_bus_busy_state & DHD_BUS_BUSY_RPM_SUSPEND_DONE) {
+				bus->bus_wake = 1;
+				OSL_SMP_WMB();
+				wake_up_interruptible(&bus->rpm_queue);
+			}
+#endif /* DHD_PCIE_RUNTIMEPM */
+			dhd_os_busbusy_wake(bus->dhd);
+			DHD_GENERAL_UNLOCK(bus->dhd, flags);
+			dhd_os_check_hang(bus->dhd, 0, -ETIMEDOUT);
+			return rc < 0 ? rc : -ENODEV;
+		}
 		if (bus->dhd->busstate == DHD_BUS_SUSPEND) {
 			DHD_OS_WAKE_LOCK_WAIVE(bus->dhd);
 			dhdpcie_send_mb_data(bus, (H2D_HOST_D0_INFORM));
@@ -4722,6 +4746,10 @@ dhd_bus_doorbell_timeout_reset(struct dhd_bus *bus)
 void
 dhd_bus_ringbell(struct dhd_bus *bus, uint32 value)
 {
+	if (bus->is_linkdown) {
+		DHD_ERROR(("%s: PCIe link was down\n", __FUNCTION__));
+		return;
+	}
 	if ((bus->sih->buscorerev == 2) || (bus->sih->buscorerev == 6) ||
 		(bus->sih->buscorerev == 4)) {
 		si_corereg(bus->sih, bus->sih->buscoreidx, PCIMailBoxInt, PCIE_INTB, PCIE_INTB);
@@ -4735,6 +4763,10 @@ dhd_bus_ringbell(struct dhd_bus *bus, uint32 value)
 void
 dhdpcie_bus_ringbell_fast(struct dhd_bus *bus, uint32 value)
 {
+	if (bus->is_linkdown) {
+		DHD_ERROR(("%s: PCIe link was down\n", __FUNCTION__));
+		return;
+	}
 #ifdef PCIE_OOB
 	dhd_bus_set_device_wake(bus, TRUE);
 	dhd_bus_doorbell_timeout_reset(bus);
@@ -4746,6 +4778,10 @@ static void
 dhd_bus_ringbell_oldpcie(struct dhd_bus *bus, uint32 value)
 {
 	uint32 w;
+	if (bus->is_linkdown) {
+		DHD_ERROR(("%s: PCIe link was down\n", __FUNCTION__));
+		return;
+	}
 	w = (R_REG(bus->pcie_mb_intr_osh, bus->pcie_mb_intr_addr) & ~PCIE_INTB) | PCIE_INTB;
 	W_REG(bus->pcie_mb_intr_osh, bus->pcie_mb_intr_addr, w);
 }

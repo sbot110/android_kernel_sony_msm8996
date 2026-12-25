@@ -403,7 +403,12 @@ int dhdpcie_pci_suspend_resume(dhd_bus_t *bus, bool state)
 			dhdpcie_suspend_host_dev(bus);
 		}
 	} else {
-		dhdpcie_resume_host_dev(bus);
+		rc = dhdpcie_resume_host_dev(bus);
+		if (rc < 0 || bus->is_linkdown) {
+			DHD_ERROR(("%s: PCIe RC resume failed (%d), aborting device resume\n",
+				__FUNCTION__, rc));
+			return rc < 0 ? rc : -ENODEV;
+		}
 		rc = dhdpcie_resume_dev(dev);
 #ifndef	BCMPCIE_OOB_HOST_WAKE
 		dhdpcie_pme_active(bus->osh, state);
@@ -492,6 +497,12 @@ dhdpcie_pci_probe(struct pci_dev *pdev, const struct pci_device_id *ent)
 		return -ENODEV;
 	}
 #endif	/* CUSTOMER_HW5 && CONFIG_ARCH_QCOM */
+
+	/*
+	 * Prevent pci_pm_resume() from trying D3hot->D0 standard config restore
+	 * on 0000:01:00.0 before dhdpcie_pm_resume() re-enables the QCOM RC0.
+	 */
+	pdev->no_d3hot = true;
 
 	if (dhdpcie_init (pdev)) {
 		DHD_ERROR(("%s: PCIe Enumeration failed\n", __FUNCTION__));

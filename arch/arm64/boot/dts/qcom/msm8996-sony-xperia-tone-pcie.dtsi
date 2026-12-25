@@ -40,6 +40,8 @@
 	phys = <&pciephy_0>;
 	phy-names = "pciephy";
 	power-domains = <&gcc PCIE0_GDSC>;
+	resets = <&gcc GCC_PCIE_0_BCR>;
+	reset-names = "pcie_0_core_reset";
 
 	vreg-1p8-supply = <&pm8994_l12>;
 	vreg-0p9-supply = <&pm8994_l28>;

@@ -255,7 +255,10 @@ static void bluesleep_sleep_work(struct work_struct *work)
 			 */
 			pm_wakeup_ws_event(bsi->wake_lock, 500, true);
 		} else {
-			pr_err("This should never happen.\n");
+			if (debug_mask & DEBUG_SUSPEND)
+				pr_info("tx buffer not empty, rescheduling sleep\n");
+			schedule_delayed_work(&sleep_workqueue,
+					msecs_to_jiffies(50));
 			return;
 		}
 	} else if (test_bit(BT_ASLEEP, &flags) && (bsi->uport != NULL)) {
@@ -683,7 +686,7 @@ static int bluesleep_probe(struct platform_device *pdev)
 			bsi->irq_polarity);
 
 	ret = request_irq(bsi->host_wake_irq, bluesleep_hostwake_isr,
-			IRQF_TRIGGER_RISING,
+			IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
 			"bluetooth hostwake", NULL);
 	if (ret  < 0) {
 		pr_err("Couldn't acquire BT_HOST_WAKE IRQ");

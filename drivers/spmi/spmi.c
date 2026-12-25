@@ -40,8 +40,20 @@ static const struct device_type spmi_ctrl_type = {
 	.release	= spmi_ctrl_release,
 };
 
+static void spmi_alias_release(struct device *dev)
+{
+	kfree(dev);
+}
+
+static const struct device_type spmi_alias_type = {
+	.release	= spmi_alias_release,
+};
+
 static int spmi_device_match(struct device *dev, struct device_driver *drv)
 {
+	if (dev->type == &spmi_alias_type)
+		return 0;
+
 	if (of_driver_match_device(dev, drv))
 		return 1;
 
@@ -86,6 +98,42 @@ void spmi_device_remove(struct spmi_device *sdev)
 	device_unregister(&sdev->dev);
 }
 EXPORT_SYMBOL_GPL(spmi_device_remove);
+
+static struct bus_type spmi_bus_type;
+
+struct device *spmi_alias_register(struct device *parent, const char *name,
+				   void *drvdata)
+{
+	struct device *dev;
+	int err;
+
+	dev = kzalloc(sizeof(*dev), GFP_KERNEL);
+	if (!dev)
+		return ERR_PTR(-ENOMEM);
+
+	device_initialize(dev);
+	dev->parent = parent;
+	dev->bus = &spmi_bus_type;
+	dev->type = &spmi_alias_type;
+	dev_set_drvdata(dev, drvdata);
+	dev_set_name(dev, "%s", name);
+
+	err = device_add(dev);
+	if (err) {
+		put_device(dev);
+		return ERR_PTR(err);
+	}
+
+	return dev;
+}
+EXPORT_SYMBOL_GPL(spmi_alias_register);
+
+void spmi_alias_unregister(struct device *dev)
+{
+	if (dev)
+		device_unregister(dev);
+}
+EXPORT_SYMBOL_GPL(spmi_alias_unregister);
 
 static inline int
 spmi_cmd(struct spmi_controller *ctrl, u8 opcode, u8 sid)

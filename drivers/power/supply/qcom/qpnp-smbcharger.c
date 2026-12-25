@@ -4815,15 +4815,10 @@ static int smbchg_change_usb_supply_type(struct smbchg_chip *chip,
 		chip->usb_supply_type = type;
 	}
 	/*
-	 * Update TYPE property to DCP for HVDCP/HVDCP3 charger types
-	 * so that they can be recongized as AC chargers by healthd.
-	 * Don't report UNKNOWN charger type to prevent healthd missing
-	 * detecting this power_supply status change.
+	 * Report UNKNOWN as USB until APSD settles, and expose HVDCP/HVDCP3
+	 * in TYPE so hvdcp_opti detects Quick Charge (healthd maps both to AC).
 	 */
-	if (chip->usb_supply_type == POWER_SUPPLY_TYPE_USB_HVDCP_3
-			|| chip->usb_supply_type == POWER_SUPPLY_TYPE_USB_HVDCP)
-		chip->usb_psy_d.type = POWER_SUPPLY_TYPE_USB_DCP;
-	else if (chip->usb_supply_type == POWER_SUPPLY_TYPE_UNKNOWN)
+	if (chip->usb_supply_type == POWER_SUPPLY_TYPE_UNKNOWN)
 		chip->usb_psy_d.type = POWER_SUPPLY_TYPE_USB;
 	else
 		chip->usb_psy_d.type = chip->usb_supply_type;

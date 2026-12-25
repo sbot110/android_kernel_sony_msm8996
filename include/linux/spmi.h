@@ -77,6 +77,10 @@ int spmi_device_add(struct spmi_device *sdev);
 
 void spmi_device_remove(struct spmi_device *sdev);
 
+struct device *spmi_alias_register(struct device *parent, const char *name,
+				   void *drvdata);
+void spmi_alias_unregister(struct device *dev);
+
 /**
  * struct spmi_controller - interface to the SPMI master controller
  * @dev:	Driver model representation of the device.

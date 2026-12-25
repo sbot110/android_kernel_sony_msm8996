@@ -185,6 +185,8 @@ struct qpnp_vadc_thermal_data {
 
 struct qpnp_vadc_chip {
 	struct device			*dev;
+	struct device			*spmi_alias;
+	int				usbin_attr_idx;
 	struct qpnp_adc_drv		*adc;
 	struct list_head		list;
 	struct device			*vadc_hwmon;
@@ -2665,6 +2667,7 @@ static int32_t qpnp_vadc_init_hwmon(struct qpnp_vadc_chip *vadc,
 	struct device_node *node = pdev->dev.of_node;
 	int rc = 0, i = 0, channel;
 
+	vadc->usbin_attr_idx = -1;
 	for_each_child_of_node(node, child) {
 		channel = vadc->adc->adc_channels[i].channel_num;
 		memcpy(&vadc->sens_attr[i], &qpnp_adc_attr,
@@ -2682,8 +2685,23 @@ static int32_t qpnp_vadc_init_hwmon(struct qpnp_vadc_chip *vadc,
 			of_node_put(child);
 			goto hwmon_err_sens;
 		}
+		if (!strcmp(vadc->adc->adc_channels[i].name, "usbin"))
+			vadc->usbin_attr_idx = i;
 		vadc->attrs_created++;
 		i++;
+	}
+
+	if (vadc->usbin_attr_idx >= 0) {
+		struct device *alias = spmi_alias_register(&pdev->dev,
+						dev_name(&pdev->dev), vadc);
+		if (!IS_ERR(alias)) {
+			rc = device_create_file(alias,
+				&vadc->sens_attr[vadc->usbin_attr_idx].dev_attr);
+			if (rc)
+				spmi_alias_unregister(alias);
+			else
+				vadc->spmi_alias = alias;
+		}
 	}
 
 	return 0;
@@ -2810,6 +2828,13 @@ static void qpnp_vadc_remove_interfaces(struct qpnp_vadc_chip *vadc)
 			thermal_zone_device_unregister(vadc->vadc_therm_chan[i].tz_dev);
 			vadc->vadc_therm_chan[i].thermal_node = false;
 		}
+	}
+	if (vadc->spmi_alias) {
+		if (vadc->usbin_attr_idx >= 0)
+			device_remove_file(vadc->spmi_alias,
+				&vadc->sens_attr[vadc->usbin_attr_idx].dev_attr);
+		spmi_alias_unregister(vadc->spmi_alias);
+		vadc->spmi_alias = NULL;
 	}
 	while (vadc->attrs_created)
 		device_remove_file(vadc->dev,

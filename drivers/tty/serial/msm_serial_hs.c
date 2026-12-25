@@ -53,6 +53,10 @@
 
 #include <linux/msm-sps.h>
 #include <linux/platform_data/msm_serial_hs.h>
+#ifdef CONFIG_BT_MSM_SLEEP
+#include <linux/uaccess.h>
+#include <net/bluetooth/bluesleep.h>
+#endif
 #include <linux/msm-bus.h>
 
 #include "msm_serial_hs_hwreg.h"
@@ -309,6 +313,23 @@ static int msm_hs_ioctl(struct uart_port *uport, unsigned int cmd,
 			__func__, cmd, state);
 		break;
 	}
+#ifdef CONFIG_BT_MSM_SLEEP
+	case 0x5441: {
+		bluesleep_outgoing_data();
+		break;
+	}
+	case 0x5442: {
+		bluesleep_tx_allow_sleep();
+		break;
+	}
+	case 0x5443: {
+		u32 wake_state = !bluesleep_can_sleep();
+
+		if (arg && put_user(wake_state, (u32 __user *)arg))
+			ret = -EFAULT;
+		break;
+	}
+#endif
 	default: {
 		MSM_HS_INFO("%s():Unknown cmd specified: cmd=%d\n", __func__,
 			   cmd);

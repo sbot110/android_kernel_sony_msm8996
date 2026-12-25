@@ -55,8 +55,9 @@
 	ipc_log_string(_mtp_ipc_log, "%s: " fmt,  __func__, ##__VA_ARGS__)
 #endif
 
-#define MTP_RX_BUFFER_INIT_SIZE    1048576
-#define MTP_TX_BUFFER_INIT_SIZE    1048576
+/* Cap single-URB allocations within swiotlb's 256 KiB segment limit for dwc3 */
+#define MTP_RX_BUFFER_INIT_SIZE    131072
+#define MTP_TX_BUFFER_INIT_SIZE    131072
 #define MTP_BULK_BUFFER_SIZE       16384
 #define INTR_BUFFER_SIZE           28
 #define MAX_INST_NAME_LEN          40
